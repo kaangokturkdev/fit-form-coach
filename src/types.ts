@@ -1,0 +1,86 @@
+export type DayId = 'A' | 'B' | 'C';
+
+export interface ExerciseDef {
+  id: string;
+  name: string;
+  turkishSubtitle: string;
+  muscleGroup: string;
+  defaultSets: number;
+  repMin: number;
+  repMax: number;
+  restSeconds: number;
+  incrementKg: number;
+  defaultStartKg: number;
+  formCue: string;
+  skinBenefitNote: string;
+}
+
+export interface WorkoutDay {
+  id: DayId;
+  weekday: string;
+  title: string;
+  subtitle: string;
+  cardioNote: string;
+  exercises: ExerciseDef[];
+}
+
+export interface PhaseDef {
+  id: number;
+  name: string;
+  weekStart: number;
+  weekEnd: number;
+  setsOverride?: number;
+  repRangeLabel: string;
+  rpeLabel: string;
+  rirNote: string;
+  goal: string;
+}
+
+export interface SetLog {
+  weightKg: number;
+  reps: number;
+  completed: boolean;
+}
+
+export interface ExerciseHistoryEntry {
+  date: string;
+  sets: SetLog[];
+}
+
+export interface WorkoutSessionRecord {
+  id: string;
+  date: string;
+  dayId: DayId;
+  weekNumber: number;
+  totalSetsCompleted: number;
+  cardioDone: boolean;
+  exercises: Record<string, SetLog[]>;
+}
+
+export interface DailyHabits {
+  proteinGrams: number;
+  waterMl: number;
+  vitaminC: boolean;
+  collagen: boolean;
+  sunscreen: boolean;
+  sleep7h: boolean;
+}
+
+export interface WeightEntry {
+  date: string; // YYYY-MM-DD
+  weightKg: number;
+}
+
+export interface UserProfile {
+  currentWeightKg: number;
+  targetWeightKg: number;
+  currentWeek: number; // 1..16
+  nextDayId: DayId;
+}
+
+export interface AppState {
+  profile: UserProfile;
+  sessions: WorkoutSessionRecord[];
+  habitsByDate: Record<string, DailyHabits>;
+  weightHistory: WeightEntry[];
+}

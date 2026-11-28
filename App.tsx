@@ -1,20 +1,249 @@
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { RestTimerBar } from './src/components/RestTimerBar';
+import { getNextDayId } from './src/data/program';
+import { HabitsScreen } from './src/screens/HabitsScreen';
+import { ProgressScreen } from './src/screens/ProgressScreen';
+import { WorkoutScreen } from './src/screens/WorkoutScreen';
+import {
+  DEFAULT_STATE,
+  EMPTY_HABITS,
+  getTodayKey,
+  loadAppState,
+  saveAppState,
+} from './src/storage/storage';
+import { colors } from './src/theme';
+import {
+  AppState,
+  DailyHabits,
+  UserProfile,
+  WeightEntry,
+  WorkoutSessionRecord,
+} from './src/types';
+
+type TabKey = 'workout' | 'habits' | 'progress';
 
 export default function App() {
+  const [state, setState] = useState<AppState>(DEFAULT_STATE);
+  const [ready, setReady] = useState(false);
+  const [tab, setTab] = useState<TabKey>('workout');
+
+  const [restTimer, setRestTimer] = useState<{
+    secondsLeft: number;
+    exerciseName: string;
+  } | null>(null);
+
+  useEffect(() => {
+    loadAppState().then((loaded) => {
+      setState(loaded);
+      setReady(true);
+    });
+  }, []);
+
+  const persist = useCallback((updater: (prev: AppState) => AppState) => {
+    setState((prev) => {
+      const next = updater(prev);
+      saveAppState(next);
+      return next;
+    });
+  }, []);
+
+  const handleCompleteWorkout = useCallback(
+    (record: WorkoutSessionRecord) => {
+      persist((prev) => {
+        const nextSessions = [record, ...prev.sessions];
+        const nextDayId = getNextDayId(record.dayId);
+        // Her 3 antrenmanda bir sonraki haftaya otomatik geç
+        const shouldAdvanceWeek = nextSessions.length % 3 === 0;
+        const nextWeek = shouldAdvanceWeek
+          ? Math.min(16, prev.profile.currentWeek + 1)
+          : prev.profile.currentWeek;
+
+        return {
+          ...prev,
+          sessions: nextSessions,
+          profile: {
+            ...prev.profile,
+            nextDayId,
+            currentWeek: nextWeek,
+          },
+        };
+      });
+      setRestTimer(null);
+    },
+    [persist]
+  );
+
+  const todayKey = getTodayKey();
+  const todayHabits = state.habitsByDate[todayKey] ?? EMPTY_HABITS;
+
+  const handleUpdateHabits = useCallback(
+    (nextHabits: DailyHabits) => {
+      persist((prev) => ({
+        ...prev,
+        habitsByDate: {
+          ...prev.habitsByDate,
+          [todayKey]: nextHabits,
+        },
+      }));
+    },
+    [persist, todayKey]
+  );
+
+  const handleUpdateProfile = useCallback(
+    (profile: UserProfile) => {
+      persist((prev) => ({ ...prev, profile }));
+    },
+    [persist]
+  );
+
+  const handleAddWeight = useCallback(
+    (entry: WeightEntry) => {
+      persist((prev) => ({
+        ...prev,
+        weightHistory: [
+          entry,
+          ...prev.weightHistory.filter((w) => w.date !== entry.date),
+        ],
+      }));
+    },
+    [persist]
+  );
+
+  const handleTickRest = useCallback(() => {
+    setRestTimer((curr) =>
+      curr ? { ...curr, secondsLeft: Math.max(0, curr.secondsLeft - 1) } : null
+    );
+  }, []);
+
+  if (!ready) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.loadingWrap}>
+          <ActivityIndicator color={colors.primary} size="large" />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaProvider>
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <View style={styles.body}>
+          {tab === 'workout' && (
+            <WorkoutScreen
+              profile={state.profile}
+              sessions={state.sessions}
+              onStartRest={(seconds, exerciseName) =>
+                setRestTimer({ secondsLeft: seconds, exerciseName })
+              }
+              onCompleteWorkout={handleCompleteWorkout}
+            />
+          )}
+          {tab === 'habits' && (
+            <HabitsScreen
+              profile={state.profile}
+              habits={todayHabits}
+              onUpdateHabits={handleUpdateHabits}
+            />
+          )}
+          {tab === 'progress' && (
+            <ProgressScreen
+              profile={state.profile}
+              sessions={state.sessions}
+              weightHistory={state.weightHistory}
+              onUpdateProfile={handleUpdateProfile}
+              onAddWeight={handleAddWeight}
+            />
+          )}
+        </View>
+
+        {restTimer && (
+          <RestTimerBar
+            secondsLeft={restTimer.secondsLeft}
+            exerciseName={restTimer.exerciseName}
+            onTick={handleTickRest}
+            onAdjust={(delta) =>
+              setRestTimer((curr) =>
+                curr
+                  ? { ...curr, secondsLeft: Math.max(0, curr.secondsLeft + delta) }
+                  : null
+              )
+            }
+            onDismiss={() => setRestTimer(null)}
+          />
+        )}
+
+        {/* Alt Navigasyon Çubuğu */}
+        <View style={styles.tabBar}>
+          {[
+            { key: 'workout' as const, label: '🏋️ Antrenman' },
+            { key: 'habits' as const, label: '💧 Cilt & Beslenme' },
+            { key: 'progress' as const, label: '📈 İlerleme' },
+          ].map((item) => {
+            const active = tab === item.key;
+            return (
+              <TouchableOpacity
+                key={item.key}
+                style={[styles.tabItem, active && styles.tabItemActive]}
+                onPress={() => setTab(item.key)}
+              >
+                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  loadingWrap: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: colors.bg,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  container: { flex: 1, backgroundColor: colors.bg },
+  body: { flex: 1 },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  tabItemActive: {
+    backgroundColor: colors.primarySoft,
+  },
+  tabLabel: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  tabLabelActive: {
+    color: colors.primary,
+    fontWeight: '800',
   },
 });

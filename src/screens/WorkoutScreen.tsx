@@ -1,0 +1,549 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import {
+  getPhaseForWeek,
+  getProgressionSuggestion,
+  WORKOUT_DAYS,
+} from '../data/program';
+import { getTodayKey } from '../storage/storage';
+import { colors, radius, spacing } from '../theme';
+import {
+  DayId,
+  SetLog,
+  UserProfile,
+  WorkoutSessionRecord,
+} from '../types';
+
+interface Props {
+  profile: UserProfile;
+  sessions: WorkoutSessionRecord[];
+  onStartRest: (seconds: number, exerciseName: string) => void;
+  onCompleteWorkout: (record: WorkoutSessionRecord) => void;
+}
+
+export function WorkoutScreen({
+  profile,
+  sessions,
+  onStartRest,
+  onCompleteWorkout,
+}: Props) {
+  const [selectedDayId, setSelectedDayId] = useState<DayId>(profile.nextDayId);
+  const [warmupDone, setWarmupDone] = useState(false);
+  const [cardioDone, setCardioDone] = useState(false);
+  const [expandedCueId, setExpandedCueId] = useState<string | null>(null);
+  const [logs, setLogs] = useState<Record<string, SetLog[]>>({});
+
+  const phase = useMemo(
+    () => getPhaseForWeek(profile.currentWeek),
+    [profile.currentWeek]
+  );
+  const day = WORKOUT_DAYS[selectedDayId];
+
+  // Gün veya faz değiştiğinde önerilen başlangıç ağırlıklarıyla setleri hazırla
+  useEffect(() => {
+    const initial: Record<string, SetLog[]> = {};
+    for (const ex of day.exercises) {
+      const suggestion = getProgressionSuggestion(ex, sessions);
+      const setCount = phase.setsOverride ?? ex.defaultSets;
+      initial[ex.id] = Array.from({ length: setCount }, () => ({
+        weightKg: suggestion.recommendedKg,
+        reps: ex.repMin,
+        completed: false,
+      }));
+    }
+    setLogs(initial);
+    setWarmupDone(false);
+    setCardioDone(false);
+  }, [selectedDayId, profile.currentWeek, sessions.length]);
+
+  const updateSet = (
+    exId: string,
+    setIdx: number,
+    patch: Partial<SetLog>,
+    restSeconds?: number,
+    exName?: string
+  ) => {
+    setLogs((prev) => {
+      const currentList = prev[exId] ?? [];
+      const updated = currentList.map((item, i) =>
+        i === setIdx ? { ...item, ...patch } : item
+      );
+      return { ...prev, [exId]: updated };
+    });
+
+    if (patch.completed === true && restSeconds && exName) {
+      onStartRest(restSeconds, exName);
+    }
+  };
+
+  const totalSets = Object.values(logs).reduce((acc, s) => acc + s.length, 0);
+  const completedSets = Object.values(logs).reduce(
+    (acc, s) => acc + s.filter((x) => x.completed).length,
+    0
+  );
+
+  const handleFinish = () => {
+    if (completedSets === 0) {
+      Alert.alert(
+        'Henüz set işaretlenmedi',
+        'Antrenmanı kaydetmek için en az 1 seti tamamlandı olarak işaretleyin.'
+      );
+      return;
+    }
+
+    const record: WorkoutSessionRecord = {
+      id: `${Date.now()}`,
+      date: getTodayKey(),
+      dayId: selectedDayId,
+      weekNumber: profile.currentWeek,
+      totalSetsCompleted: completedSets,
+      cardioDone,
+      exercises: logs,
+    };
+
+    onCompleteWorkout(record);
+    Alert.alert(
+      'Tebrikler! Antrenman Kaydedildi',
+      `${completedSets} set tamamlandı. Bir sonraki antrenman için ağırlık önerilerin otomatik güncellendi.`
+    );
+  };
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      {/* Üst Başlık ve Faz Bilgisi */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTop}>
+          <View style={styles.weekBadge}>
+            <Text style={styles.weekBadgeText}>
+              {profile.currentWeek}. Hafta / 16
+            </Text>
+          </View>
+          <Text style={styles.rpeBadge}>{phase.rpeLabel}</Text>
+        </View>
+        <Text style={styles.phaseTitle}>{phase.name}</Text>
+        <Text style={styles.phaseSub}>
+          Hedef: {phase.repRangeLabel} · {phase.rirNote}
+        </Text>
+      </View>
+
+      {/* Gün Seçici (Pazartesi / Çarşamba / Cuma) */}
+      <View style={styles.dayTabs}>
+        {(['A', 'B', 'C'] as DayId[]).map((id) => {
+          const d = WORKOUT_DAYS[id];
+          const active = selectedDayId === id;
+          const isNext = profile.nextDayId === id;
+          return (
+            <TouchableOpacity
+              key={id}
+              style={[styles.dayTab, active && styles.dayTabActive]}
+              onPress={() => setSelectedDayId(id)}
+            >
+              <Text style={[styles.dayTabWeek, active && styles.dayTabTextActive]}>
+                {d.weekday}
+              </Text>
+              <Text style={[styles.dayTabCode, active && styles.dayTabTextActive]}>
+                Gün {id} {isNext ? '• Sıradaki' : ''}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <View style={styles.dayHeader}>
+        <Text style={styles.dayTitle}>{day.title}</Text>
+        <Text style={styles.daySub}>{day.subtitle}</Text>
+      </View>
+
+      {/* Isınma Kartı */}
+      <TouchableOpacity
+        style={[styles.miniCheckCard, warmupDone && styles.miniCheckCardDone]}
+        onPress={() => setWarmupDone((v) => !v)}
+      >
+        <View style={[styles.checkCircle, warmupDone && styles.checkCircleDone]}>
+          <Text style={styles.checkIcon}>{warmupDone ? '✓' : ''}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.miniCheckTitle}>1. Isınma (5 dk)</Text>
+          <Text style={styles.miniCheckDesc}>
+            Hafif yürüyüş veya bisiklet + omuz/kalça eklem açma
+          </Text>
+        </View>
+      </TouchableOpacity>
+
+      {/* Hareket Kartları */}
+      {day.exercises.map((ex, idx) => {
+        const sets = logs[ex.id] ?? [];
+        const suggestion = getProgressionSuggestion(ex, sessions);
+        const showCue = expandedCueId === ex.id;
+
+        return (
+          <View key={ex.id} style={styles.exCard}>
+            <View style={styles.exHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.exIndex}>
+                  HAREKET {idx + 1} · {ex.muscleGroup.toUpperCase()}
+                </Text>
+                <Text style={styles.exName}>{ex.name}</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.infoBtn}
+                onPress={() => setExpandedCueId(showCue ? null : ex.id)}
+              >
+                <Text style={styles.infoBtnText}>{showCue ? 'Gizle' : 'Form?'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Otomatik Ağırlık Önerisi Rozeti */}
+            <View
+              style={[
+                styles.suggestionBanner,
+                suggestion.shouldIncrease && styles.suggestionBannerBoost,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.suggestionText,
+                  suggestion.shouldIncrease && styles.suggestionTextBoost,
+                ]}
+              >
+                {suggestion.shouldIncrease ? '🚀 ' : '💡 '}
+                {suggestion.message} · Dinlenme {ex.restSeconds} sn
+              </Text>
+            </View>
+
+            {showCue && (
+              <View style={styles.cueBox}>
+                <Text style={styles.cueText}>• Form: {ex.formCue}</Text>
+                <Text style={styles.cueText}>• Neden bu hareket? {ex.skinBenefitNote}</Text>
+              </View>
+            )}
+
+            {/* Set Satırları */}
+            <View style={styles.setHeaderRow}>
+              <Text style={[styles.colHeader, { width: 34 }]}>SET</Text>
+              <Text style={[styles.colHeader, { flex: 1, textAlign: 'center' }]}>
+                AĞIRLIK (KG)
+              </Text>
+              <Text style={[styles.colHeader, { flex: 1, textAlign: 'center' }]}>
+                TEKRAR
+              </Text>
+              <Text style={[styles.colHeader, { width: 44, textAlign: 'center' }]}>
+                BİTTİ
+              </Text>
+            </View>
+
+            {sets.map((st, sIdx) => (
+              <View
+                key={sIdx}
+                style={[styles.setRow, st.completed && styles.setRowDone]}
+              >
+                <Text style={styles.setNum}>{sIdx + 1}</Text>
+
+                {/* Ağırlık Stepper */}
+                <View style={styles.stepper}>
+                  <TouchableOpacity
+                    style={styles.stepBtn}
+                    onPress={() =>
+                      updateSet(ex.id, sIdx, {
+                        weightKg: Math.max(0, st.weightKg - ex.incrementKg),
+                      })
+                    }
+                  >
+                    <Text style={styles.stepBtnText}>−</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.stepValue}>{st.weightKg}</Text>
+                  <TouchableOpacity
+                    style={styles.stepBtn}
+                    onPress={() =>
+                      updateSet(ex.id, sIdx, {
+                        weightKg: st.weightKg + ex.incrementKg,
+                      })
+                    }
+                  >
+                    <Text style={styles.stepBtnText}>+</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Tekrar Stepper */}
+                <View style={styles.stepper}>
+                  <TouchableOpacity
+                    style={styles.stepBtn}
+                    onPress={() =>
+                      updateSet(ex.id, sIdx, { reps: Math.max(1, st.reps - 1) })
+                    }
+                  >
+                    <Text style={styles.stepBtnText}>−</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.stepValue}>{st.reps}</Text>
+                  <TouchableOpacity
+                    style={styles.stepBtn}
+                    onPress={() =>
+                      updateSet(ex.id, sIdx, { reps: st.reps + 1 })
+                    }
+                  >
+                    <Text style={styles.stepBtnText}>+</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Tamamlandı Butonu */}
+                <TouchableOpacity
+                  style={[
+                    styles.doneBtn,
+                    st.completed && styles.doneBtnActive,
+                  ]}
+                  onPress={() =>
+                    updateSet(
+                      ex.id,
+                      sIdx,
+                      { completed: !st.completed },
+                      ex.restSeconds,
+                      ex.name
+                    )
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.doneBtnText,
+                      st.completed && styles.doneBtnTextActive,
+                    ]}
+                  >
+                    ✓
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        );
+      })}
+
+      {/* Kardiyo Kartı */}
+      <TouchableOpacity
+        style={[styles.miniCheckCard, cardioDone && styles.miniCheckCardDone]}
+        onPress={() => setCardioDone((v) => !v)}
+      >
+        <View style={[styles.checkCircle, cardioDone && styles.checkCircleDone]}>
+          <Text style={styles.checkIcon}>{cardioDone ? '✓' : ''}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.miniCheckTitle}>Son Bölüm: Düşük Darbeli Kardiyo</Text>
+          <Text style={styles.miniCheckDesc}>{day.cardioNote}</Text>
+        </View>
+      </TouchableOpacity>
+
+      {/* Kaydet Butonu */}
+      <TouchableOpacity style={styles.finishBtn} onPress={handleFinish}>
+        <Text style={styles.finishBtnText}>
+          Antrenmanı Tamamla ({completedSets}/{totalSets} set)
+        </Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: spacing.md, paddingBottom: 48, gap: spacing.sm },
+  heroCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  heroTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  weekBadge: {
+    backgroundColor: colors.primarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.full,
+  },
+  weekBadgeText: { color: colors.primary, fontSize: 12, fontWeight: '800' },
+  rpeBadge: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  phaseTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  phaseSub: { color: colors.textMuted, fontSize: 12, marginTop: 4, lineHeight: 18 },
+  dayTabs: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  dayTab: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  dayTabActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  dayTabWeek: { color: colors.text, fontSize: 13, fontWeight: '800' },
+  dayTabCode: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  dayTabTextActive: { color: colors.bg },
+  dayHeader: { marginTop: 6, marginBottom: 2 },
+  dayTitle: { color: colors.text, fontSize: 19, fontWeight: '800' },
+  daySub: { color: colors.textMuted, fontSize: 13, marginTop: 2 },
+  miniCheckCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  miniCheckCardDone: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  checkCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
+    borderColor: colors.textMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkCircleDone: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkIcon: { color: colors.bg, fontWeight: '900', fontSize: 14 },
+  miniCheckTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  miniCheckDesc: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
+  exCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  exHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  exIndex: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
+  exName: { color: colors.text, fontSize: 17, fontWeight: '800', marginTop: 2 },
+  infoBtn: {
+    backgroundColor: colors.surfaceAlt,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  infoBtnText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  suggestionBanner: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 10,
+  },
+  suggestionBannerBoost: {
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  suggestionText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  suggestionTextBoost: { color: colors.primary, fontWeight: '800' },
+  cueBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: radius.sm,
+    backgroundColor: colors.bg,
+    gap: 4,
+  },
+  cueText: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
+  setHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 12,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  colHeader: { color: colors.textMuted, fontSize: 10, fontWeight: '800' },
+  setRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceAlt,
+    marginBottom: 6,
+  },
+  setRowDone: {
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.45)',
+  },
+  setNum: {
+    width: 26,
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  stepper: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.bg,
+    borderRadius: radius.sm,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+  },
+  stepBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBtnText: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  stepValue: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  doneBtn: {
+    width: 40,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneBtnActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  doneBtnText: { color: colors.textMuted, fontSize: 16, fontWeight: '900' },
+  doneBtnTextActive: { color: colors.bg },
+  finishBtn: {
+    marginTop: 8,
+    backgroundColor: colors.primary,
+    paddingVertical: 16,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  finishBtnText: { color: colors.bg, fontSize: 16, fontWeight: '900' },
+});

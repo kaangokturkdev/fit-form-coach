@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { colors, radius, spacing } from '../theme';
 import { ExerciseDef } from '../types';
-import { Exercise3DViewer } from './Exercise3DViewer';
 import { ExerciseAnimationSvg } from './ExerciseAnimationSvg';
 
 interface Props {
@@ -20,8 +19,6 @@ interface Props {
 const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 
 export function ExerciseGuideModal({ exercise, onClose }: Props) {
-  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
-  const [cameraPreset, setCameraPreset] = useState<'iso' | 'side' | 'front' | 'back'>('iso');
   const [paused, setPaused] = useState(false);
   const [slowMode, setSlowMode] = useState(false);
   const [frame, setFrame] = useState({ progress: 0, isExhaling: true });
@@ -32,14 +29,12 @@ export function ExerciseGuideModal({ exercise, onClose }: Props) {
   useEffect(() => {
     if (!exercise) return;
     setPaused(false);
-    setCameraPreset('iso');
     elapsedRef.current = 0;
     startTimeRef.current = null;
   }, [exercise?.id]);
 
-  // 2D mod aktifken senkronize döngü
   useEffect(() => {
-    if (!exercise || paused || viewMode !== '2d') return;
+    if (!exercise || paused) return;
 
     const cycleMs = slowMode ? 6400 : 4000;
     const exhaleMs = cycleMs * 0.42;
@@ -68,7 +63,7 @@ export function ExerciseGuideModal({ exercise, onClose }: Props) {
       cancelAnimationFrame(rafId);
       startTimeRef.current = null;
     };
-  }, [exercise, paused, slowMode, viewMode]);
+  }, [exercise, paused, slowMode]);
 
   if (!exercise) return null;
 
@@ -84,7 +79,7 @@ export function ExerciseGuideModal({ exercise, onClose }: Props) {
           {/* Üst Başlık */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.kicker}>3D HAREKET & NEFES REHBERİ</Text>
+              <Text style={styles.kicker}>HAREKET & NEFES REHBERİ</Text>
               <Text style={styles.title}>{exercise.name}</Text>
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
@@ -93,126 +88,57 @@ export function ExerciseGuideModal({ exercise, onClose }: Props) {
           </View>
 
           <ScrollView contentContainerStyle={styles.scrollContent}>
-            {/* 3D / 2D Mod Seçici */}
-            <View style={styles.modeRow}>
-              <TouchableOpacity
-                style={[styles.modeBtn, viewMode === '3d' && styles.modeBtnActive]}
-                onPress={() => setViewMode('3d')}
-              >
-                <Text
-                  style={[
-                    styles.modeBtnText,
-                    viewMode === '3d' && styles.modeBtnTextActive,
-                  ]}
-                >
-                  🧍‍♂️ 3D Erkek Modeli
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modeBtn, viewMode === '2d' && styles.modeBtnActive]}
-                onPress={() => setViewMode('2d')}
-              >
-                <Text
-                  style={[
-                    styles.modeBtnText,
-                    viewMode === '2d' && styles.modeBtnTextActive,
-                  ]}
-                >
-                  📐 2D Şema (Çevrimdışı)
-                </Text>
-              </TouchableOpacity>
-            </View>
-
             {/* Animasyon Sahnesi */}
             <View style={styles.stageCard}>
-              {viewMode === '3d' ? (
-                <>
-                  <Exercise3DViewer
-                    exerciseId={exercise.id}
-                    exertionLabel={exercise.exertionLabel}
-                    returnLabel={exercise.returnLabel}
-                    paused={paused}
-                    slowMode={slowMode}
-                    cameraPreset={cameraPreset}
-                  />
+              <ExerciseAnimationSvg
+                exerciseId={exercise.id}
+                progress={frame.progress}
+                isExhaling={frame.isExhaling}
+              />
 
-                  {/* 3D Kamera Açıları */}
-                  <View style={styles.cameraRow}>
-                    {[
-                      { key: 'iso' as const, label: '3/4 Açı' },
-                      { key: 'side' as const, label: 'Yan' },
-                      { key: 'front' as const, label: 'Ön' },
-                      { key: 'back' as const, label: 'Arka' },
-                    ].map((cam) => (
-                      <TouchableOpacity
-                        key={cam.key}
-                        style={[
-                          styles.camBtn,
-                          cameraPreset === cam.key && styles.camBtnActive,
-                        ]}
-                        onPress={() => setCameraPreset(cam.key)}
-                      >
-                        <Text
-                          style={[
-                            styles.camBtnText,
-                            cameraPreset === cam.key && styles.camBtnTextActive,
-                          ]}
-                        >
-                          {cam.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </>
-              ) : (
-                <>
-                  <ExerciseAnimationSvg
-                    exerciseId={exercise.id}
-                    progress={frame.progress}
-                    isExhaling={frame.isExhaling}
-                  />
-                  <View
+              {/* Senkronize Canlı Nefes Çubuğu */}
+              <View
+                style={[
+                  styles.breathBanner,
+                  frame.isExhaling
+                    ? styles.breathBannerExhale
+                    : styles.breathBannerInhale,
+                ]}
+              >
+                <View style={styles.breathRow}>
+                  <Text
                     style={[
-                      styles.breathBanner,
-                      frame.isExhaling
-                        ? styles.breathBannerExhale
-                        : styles.breathBannerInhale,
+                      styles.breathTitle,
+                      {
+                        color: frame.isExhaling
+                          ? colors.primary
+                          : colors.accent,
+                      },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.breathTitle,
-                        {
-                          color: frame.isExhaling
-                            ? colors.primary
-                            : colors.accent,
-                        },
-                      ]}
-                    >
-                      {frame.isExhaling
-                        ? `💨 NEFES VER · ${exercise.exertionLabel}`
-                        : `🌬️ NEFES AL · ${exercise.returnLabel}`}
-                    </Text>
-                    <View style={styles.breathTrack}>
-                      <View
-                        style={[
-                          styles.breathFill,
-                          {
-                            width: `${Math.round(
-                              (frame.isExhaling
-                                ? frame.progress
-                                : 1 - frame.progress) * 100
-                            )}%`,
-                            backgroundColor: frame.isExhaling
-                              ? colors.primary
-                              : colors.accent,
-                          },
-                        ]}
-                      />
-                    </View>
-                  </View>
-                </>
-              )}
+                    {frame.isExhaling
+                      ? `💨 NEFES VER · ${exercise.exertionLabel}`
+                      : `🌬️ NEFES AL · ${exercise.returnLabel}`}
+                  </Text>
+                </View>
+                <View style={styles.breathTrack}>
+                  <View
+                    style={[
+                      styles.breathFill,
+                      {
+                        width: `${Math.round(
+                          (frame.isExhaling
+                            ? frame.progress
+                            : 1 - frame.progress) * 100
+                        )}%`,
+                        backgroundColor: frame.isExhaling
+                          ? colors.primary
+                          : colors.accent,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
 
               {/* Oynatma Kontrolleri */}
               <View style={styles.controlsRow}>
@@ -264,7 +190,7 @@ export function ExerciseGuideModal({ exercise, onClose }: Props) {
               <Text style={styles.sectionTitle}>🎯 Çalıştırdığı Noktalar</Text>
 
               <Text style={styles.subLabel}>
-                Ana Hedef Kaslar (3D Modelde Yeşil Parlayan Bölgeler)
+                Ana Hedef Kaslar (Parlayan Bölgeler)
               </Text>
               <View style={styles.chipWrap}>
                 {exercise.primaryMuscles.map((m) => (
@@ -313,7 +239,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     borderTopWidth: 1,
     borderColor: colors.border,
-    maxHeight: '94%',
+    maxHeight: '92%',
     paddingTop: spacing.md,
   },
   header: {
@@ -345,22 +271,6 @@ const styles = StyleSheet.create({
     paddingBottom: 36,
     gap: spacing.sm,
   },
-  modeRow: { flexDirection: 'row', gap: 8 },
-  modeBtn: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 9,
-    borderRadius: radius.md,
-    alignItems: 'center',
-  },
-  modeBtnActive: {
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.primary,
-  },
-  modeBtnText: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
-  modeBtnTextActive: { color: colors.primary, fontWeight: '800' },
   stageCard: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
@@ -368,26 +278,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  cameraRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: 8,
-  },
-  camBtn: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 6,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-  },
-  camBtnActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentSoft,
-  },
-  camBtnText: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
-  camBtnTextActive: { color: colors.accent },
   breathBanner: {
     borderRadius: radius.md,
     padding: 10,
@@ -402,7 +292,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentSoft,
     borderColor: colors.accent,
   },
-  breathTitle: { fontSize: 13, fontWeight: '800', marginBottom: 6 },
+  breathRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  breathTitle: { fontSize: 13, fontWeight: '800' },
   breathTrack: {
     height: 6,
     borderRadius: radius.full,
@@ -413,7 +309,7 @@ const styles = StyleSheet.create({
   controlsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 8,
+    marginTop: 10,
   },
   ctrlBtn: {
     flex: 1,

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,6 +20,7 @@ interface Props {
   weightHistory: WeightEntry[];
   onUpdateProfile: (next: UserProfile) => void;
   onAddWeight: (entry: WeightEntry) => void;
+  onDeleteWorkout: (sessionId: string) => void;
 }
 
 export function ProgressScreen({
@@ -27,6 +29,7 @@ export function ProgressScreen({
   weightHistory,
   onUpdateProfile,
   onAddWeight,
+  onDeleteWorkout,
 }: Props) {
   const [weightInput, setWeightInput] = useState(String(profile.currentWeightKg));
   const [targetInput, setTargetInput] = useState(String(profile.targetWeightKg));
@@ -191,27 +194,60 @@ export function ProgressScreen({
       {/* Son Antrenmanlar */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Son Antrenman Geçmişi</Text>
+        <Text style={[styles.muted, { marginTop: 2, marginBottom: 6 }]}>
+          Yanlışlıkla kaydedilen son antrenmanı sildiğinde program otomatik olarak o güne geri döner.
+        </Text>
         {sessions.length === 0 ? (
           <Text style={[styles.muted, { marginTop: 8 }]}>
             Henüz tamamlanmış antrenman yok. İlk antrenmanını Antrenman sekmesinden
             kaydettiğinde burada görünecek.
           </Text>
         ) : (
-          sessions.slice(0, 8).map((s) => (
-            <View key={s.id} style={styles.historyRow}>
-              <View>
-                <Text style={styles.historyTitle}>
-                  {WORKOUT_DAYS[s.dayId].title}
-                </Text>
-                <Text style={styles.muted}>
-                  {s.date} · {s.weekNumber}. Hafta
-                </Text>
+          sessions.slice(0, 8).map((s, idx) => {
+            const confirmDelete = () => {
+              const title = 'Antrenmanı Sil';
+              const msg =
+                idx === 0
+                  ? `${WORKOUT_DAYS[s.dayId].title} (${s.date}) silinsin mi? Sıradaki gün tekrar Gün ${s.dayId} olarak geri alınacak.`
+                  : `${WORKOUT_DAYS[s.dayId].title} (${s.date}) kaydı silinsin mi?`;
+
+              if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                if (window.confirm(`${title}\n\n${msg}`)) {
+                  onDeleteWorkout(s.id);
+                }
+                return;
+              }
+
+              Alert.alert(title, msg, [
+                { text: 'Vazgeç', style: 'cancel' },
+                {
+                  text: 'Sil',
+                  style: 'destructive',
+                  onPress: () => onDeleteWorkout(s.id),
+                },
+              ]);
+            };
+
+            return (
+              <View key={s.id} style={styles.historyRow}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.historyTitle}>
+                    {WORKOUT_DAYS[s.dayId].title}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {s.date} · {s.weekNumber}. Hafta · {s.totalSetsCompleted} set
+                    {s.cardioDone ? ' + Kardiyo' : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={confirmDelete}
+                >
+                  <Text style={styles.deleteBtnText}>Sil</Text>
+                </TouchableOpacity>
               </View>
-              <Text style={styles.historyBadge}>
-                {s.totalSetsCompleted} set {s.cardioDone ? '+ Kardiyo' : ''}
-              </Text>
-            </View>
-          ))
+            );
+          })
         )}
       </View>
     </ScrollView>
@@ -302,4 +338,13 @@ const styles = StyleSheet.create({
   },
   historyTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
   historyBadge: { color: colors.primary, fontSize: 12, fontWeight: '800' },
+  deleteBtn: {
+    backgroundColor: colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+  },
+  deleteBtnText: { color: colors.danger, fontSize: 12, fontWeight: '800' },
 });

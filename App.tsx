@@ -82,6 +82,33 @@ export default function App() {
     [persist]
   );
 
+  const handleDeleteWorkout = useCallback(
+    (sessionId: string) => {
+      persist((prev) => {
+        const target = prev.sessions.find((s) => s.id === sessionId);
+        if (!target) return prev;
+
+        const wasLatest = prev.sessions[0]?.id === sessionId;
+        const hadAdvancedWeek =
+          wasLatest && prev.sessions.length % 3 === 0 && prev.profile.currentWeek > 1;
+        const nextSessions = prev.sessions.filter((s) => s.id !== sessionId);
+
+        return {
+          ...prev,
+          sessions: nextSessions,
+          profile: {
+            ...prev.profile,
+            nextDayId: wasLatest ? target.dayId : prev.profile.nextDayId,
+            currentWeek: hadAdvancedWeek
+              ? prev.profile.currentWeek - 1
+              : prev.profile.currentWeek,
+          },
+        };
+      });
+    },
+    [persist]
+  );
+
   const todayKey = getTodayKey();
   const todayHabits = state.habitsByDate[todayKey] ?? EMPTY_HABITS;
 
@@ -163,6 +190,7 @@ export default function App() {
               weightHistory={state.weightHistory}
               onUpdateProfile={handleUpdateProfile}
               onAddWeight={handleAddWeight}
+              onDeleteWorkout={handleDeleteWorkout}
             />
           )}
         </View>

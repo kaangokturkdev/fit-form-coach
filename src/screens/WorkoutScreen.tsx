@@ -42,6 +42,10 @@ export function WorkoutScreen({
   const [activeGuideEx, setActiveGuideEx] = useState<ExerciseDef | null>(null);
   const [logs, setLogs] = useState<Record<string, SetLog[]>>({});
 
+  useEffect(() => {
+    setSelectedDayId(profile.nextDayId);
+  }, [profile.nextDayId]);
+
   const phase = useMemo(
     () => getPhaseForWeek(profile.currentWeek),
     [profile.currentWeek]

@@ -13,6 +13,12 @@ export interface ExerciseDef {
   defaultStartKg: number;
   formCue: string;
   skinBenefitNote: string;
+  inhaleCue: string;
+  exhaleCue: string;
+  exertionLabel: string;
+  returnLabel: string;
+  primaryMuscles: string[];
+  secondaryMuscles: string[];
 }
 
 export interface WorkoutDay {

@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { ExerciseGuideModal } from '../components/ExerciseGuideModal';
 import {
   getPhaseForWeek,
   getProgressionSuggestion,
@@ -16,6 +17,7 @@ import { getTodayKey } from '../storage/storage';
 import { colors, radius, spacing } from '../theme';
 import {
   DayId,
+  ExerciseDef,
   SetLog,
   UserProfile,
   WorkoutSessionRecord,
@@ -37,7 +39,7 @@ export function WorkoutScreen({
   const [selectedDayId, setSelectedDayId] = useState<DayId>(profile.nextDayId);
   const [warmupDone, setWarmupDone] = useState(false);
   const [cardioDone, setCardioDone] = useState(false);
-  const [expandedCueId, setExpandedCueId] = useState<string | null>(null);
+  const [activeGuideEx, setActiveGuideEx] = useState<ExerciseDef | null>(null);
   const [logs, setLogs] = useState<Record<string, SetLog[]>>({});
 
   const phase = useMemo(
@@ -181,7 +183,6 @@ export function WorkoutScreen({
       {day.exercises.map((ex, idx) => {
         const sets = logs[ex.id] ?? [];
         const suggestion = getProgressionSuggestion(ex, sessions);
-        const showCue = expandedCueId === ex.id;
 
         return (
           <View key={ex.id} style={styles.exCard}>
@@ -193,10 +194,10 @@ export function WorkoutScreen({
                 <Text style={styles.exName}>{ex.name}</Text>
               </View>
               <TouchableOpacity
-                style={styles.infoBtn}
-                onPress={() => setExpandedCueId(showCue ? null : ex.id)}
+                style={styles.animBtn}
+                onPress={() => setActiveGuideEx(ex)}
               >
-                <Text style={styles.infoBtnText}>{showCue ? 'Gizle' : 'Form?'}</Text>
+                <Text style={styles.animBtnText}>▶ Animasyon</Text>
               </TouchableOpacity>
             </View>
 
@@ -218,12 +219,19 @@ export function WorkoutScreen({
               </Text>
             </View>
 
-            {showCue && (
-              <View style={styles.cueBox}>
-                <Text style={styles.cueText}>• Form: {ex.formCue}</Text>
-                <Text style={styles.cueText}>• Neden bu hareket? {ex.skinBenefitNote}</Text>
-              </View>
-            )}
+            {/* Hızlı Nefes Özeti */}
+            <TouchableOpacity
+              style={styles.quickBreathRow}
+              onPress={() => setActiveGuideEx(ex)}
+            >
+              <Text style={styles.quickBreathInhale}>
+                🌬️ Al: {ex.returnLabel}
+              </Text>
+              <Text style={styles.quickBreathSep}>•</Text>
+              <Text style={styles.quickBreathExhale}>
+                💨 Ver: {ex.exertionLabel}
+              </Text>
+            </TouchableOpacity>
 
             {/* Set Satırları */}
             <View style={styles.setHeaderRow}>
@@ -343,6 +351,11 @@ export function WorkoutScreen({
           Antrenmanı Tamamla ({completedSets}/{totalSets} set)
         </Text>
       </TouchableOpacity>
+
+      <ExerciseGuideModal
+        exercise={activeGuideEx}
+        onClose={() => setActiveGuideEx(null)}
+      />
     </ScrollView>
   );
 }
@@ -436,15 +449,29 @@ const styles = StyleSheet.create({
   },
   exIndex: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 0.4 },
   exName: { color: colors.text, fontSize: 17, fontWeight: '800', marginTop: 2 },
-  infoBtn: {
-    backgroundColor: colors.surfaceAlt,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  animBtn: {
+    backgroundColor: colors.accentSoft,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.accent,
   },
-  infoBtnText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  animBtnText: { color: colors.accent, fontSize: 12, fontWeight: '800' },
+  quickBreathRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.sm,
+    backgroundColor: colors.bg,
+  },
+  quickBreathInhale: { color: colors.accent, fontSize: 11, fontWeight: '700' },
+  quickBreathSep: { color: colors.textMuted, fontSize: 11 },
+  quickBreathExhale: { color: colors.primary, fontSize: 11, fontWeight: '700' },
   suggestionBanner: {
     backgroundColor: colors.surfaceAlt,
     borderRadius: radius.sm,

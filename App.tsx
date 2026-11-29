@@ -23,6 +23,7 @@ import {
 import { colors } from './src/theme';
 import {
   AppState,
+  BodyMeasurement,
   DailyHabits,
   UserProfile,
   WaterReminderSettings,
@@ -153,6 +154,26 @@ export default function App() {
     [persist]
   );
 
+  const handleAddMeasurement = useCallback(
+    (entry: BodyMeasurement) => {
+      persist((prev) => ({
+        ...prev,
+        measurements: [entry, ...prev.measurements],
+      }));
+    },
+    [persist]
+  );
+
+  const handleDeleteMeasurement = useCallback(
+    (id: string) => {
+      persist((prev) => ({
+        ...prev,
+        measurements: prev.measurements.filter((m) => m.id !== id),
+      }));
+    },
+    [persist]
+  );
+
   const handleTickRest = useCallback(() => {
     setRestTimer((curr) =>
       curr ? { ...curr, secondsLeft: Math.max(0, curr.secondsLeft - 1) } : null
@@ -198,9 +219,12 @@ export default function App() {
               profile={state.profile}
               sessions={state.sessions}
               weightHistory={state.weightHistory}
+              measurements={state.measurements}
               onUpdateProfile={handleUpdateProfile}
               onAddWeight={handleAddWeight}
               onDeleteWorkout={handleDeleteWorkout}
+              onAddMeasurement={handleAddMeasurement}
+              onDeleteMeasurement={handleDeleteMeasurement}
             />
           )}
         </View>

@@ -12,29 +12,52 @@ import {
 import { WORKOUT_DAYS } from '../data/program';
 import { getTodayKey } from '../storage/storage';
 import { colors, radius, spacing } from '../theme';
-import { UserProfile, WeightEntry, WorkoutSessionRecord } from '../types';
+import {
+  BodyMeasurement,
+  UserProfile,
+  WeightEntry,
+  WorkoutSessionRecord,
+} from '../types';
 
 interface Props {
   profile: UserProfile;
   sessions: WorkoutSessionRecord[];
   weightHistory: WeightEntry[];
+  measurements: BodyMeasurement[];
   onUpdateProfile: (next: UserProfile) => void;
   onAddWeight: (entry: WeightEntry) => void;
   onDeleteWorkout: (sessionId: string) => void;
+  onAddMeasurement: (entry: BodyMeasurement) => void;
+  onDeleteMeasurement: (id: string) => void;
 }
 
 export function ProgressScreen({
   profile,
   sessions,
   weightHistory,
+  measurements,
   onUpdateProfile,
   onAddWeight,
   onDeleteWorkout,
+  onAddMeasurement,
+  onDeleteMeasurement,
 }: Props) {
   const [weightInput, setWeightInput] = useState(String(profile.currentWeightKg));
   const [targetInput, setTargetInput] = useState(String(profile.targetWeightKg));
+  const [calTargetInput, setCalTargetInput] = useState(
+    String(profile.dailyCalorieTarget || 2200)
+  );
+  const [stepTargetInput, setStepTargetInput] = useState(
+    String(profile.dailyStepTarget || 7000)
+  );
 
-  // Haftalık kilo kaybı hızı analizi (sağlıklı sarkma önleme bandı: %0.5 - %1.0 / hafta)
+  // Mezura ölçüm girişleri
+  const [waistInput, setWaistInput] = useState('');
+  const [chestInput, setChestInput] = useState('');
+  const [armInput, setArmInput] = useState('');
+  const [thighInput, setThighInput] = useState('');
+
+  // Haftalık kilo kaybı hızı analizi
   const paceAnalysis = useMemo(() => {
     if (weightHistory.length < 2) {
       return {
@@ -68,9 +91,32 @@ export function ProgressScreen({
     return {
       status: 'info' as const,
       title: `Dengeli / Yavaş Seyir (${diffKg >= 0 ? `-${diffKg.toFixed(1)}` : `+${Math.abs(diffKg).toFixed(1)}`} kg)`,
-      desc: 'Kas kütlesi kazanırken tartı yavaş düşebilir; bel çevreni ve kaldırdığın ağırlıkları da takip et.',
+      desc: 'Kas kütlesi kazanırken tartı yavaş düşebilir; aşağıdaki mezura ölçümlerini takip et.',
     };
   }, [weightHistory]);
+
+  // İlk ölçüm ile son ölçüm arası değişim özeti
+  const measurementDelta = useMemo(() => {
+    if (measurements.length < 2) return null;
+    const latest = measurements[0];
+    const first = measurements[measurements.length - 1];
+    const calc = (a?: number, b?: number) =>
+      a !== undefined && b !== undefined ? Number((a - b).toFixed(1)) : undefined;
+
+    return {
+      waist: calc(latest.waistCm, first.waistCm),
+      chest: calc(latest.chestCm, first.chestCm),
+      arm: calc(latest.armCm, first.armCm),
+      thigh: calc(latest.thighCm, first.thighCm),
+    };
+  }, [measurements]);
+
+  const parseOptNum = (s: string) => {
+    const trimmed = s.trim();
+    if (!trimmed) return undefined;
+    const v = parseFloat(trimmed.replace(',', '.'));
+    return isNaN(v) || v <= 0 ? undefined : v;
+  };
 
   const handleSaveWeight = () => {
     const val = parseFloat(weightInput.replace(',', '.'));
@@ -83,24 +129,72 @@ export function ProgressScreen({
     Alert.alert('Kaydedildi', `Güncel kilon ${val} kg olarak işlendi.`);
   };
 
-  const handleSaveTarget = () => {
-    const val = parseFloat(targetInput.replace(',', '.'));
-    if (isNaN(val) || val < 40 || val > 200) {
-      Alert.alert('Geçersiz hedef', 'Lütfen geçerli bir hedef kilo girin.');
+  const handleSaveGoals = () => {
+    const targetKg = parseFloat(targetInput.replace(',', '.'));
+    const cal = parseInt(calTargetInput, 10);
+    const steps = parseInt(stepTargetInput, 10);
+
+    if (isNaN(targetKg) || targetKg < 40 || targetKg > 200) {
+      Alert.alert('Geçersiz hedef kilo', 'Lütfen geçerli bir hedef kilo girin.');
       return;
     }
-    onUpdateProfile({ ...profile, targetWeightKg: val });
+    if (isNaN(cal) || cal < 1200 || cal > 5000) {
+      Alert.alert('Geçersiz kalori', 'Günlük kalori hedefi 1200–5000 arası olmalı.');
+      return;
+    }
+    if (isNaN(steps) || steps < 1000 || steps > 30000) {
+      Alert.alert('Geçersiz adım', 'Günlük adım hedefi 1000–30000 arası olmalı.');
+      return;
+    }
+
+    onUpdateProfile({
+      ...profile,
+      targetWeightKg: targetKg,
+      dailyCalorieTarget: cal,
+      dailyStepTarget: steps,
+    });
     Alert.alert(
-      'Hedef güncellendi',
-      `Günlük protein hedefin yeni hedef kilona göre ${Math.round(val * 1.6)} g/gün olarak ayarlandı.`
+      'Hedefler güncellendi',
+      `Protein: ${Math.round(targetKg * 1.6)} g · Kalori: ${cal} kcal · Adım: ${steps}`
     );
+  };
+
+  const handleSaveMeasurement = () => {
+    const waistCm = parseOptNum(waistInput);
+    const chestCm = parseOptNum(chestInput);
+    const armCm = parseOptNum(armInput);
+    const thighCm = parseOptNum(thighInput);
+
+    if (!waistCm && !chestCm && !armCm && !thighCm) {
+      Alert.alert('Ölçüm girin', 'Kaydetmek için en az bir bölgeye cm değeri girin.');
+      return;
+    }
+
+    onAddMeasurement({
+      id: `${Date.now()}`,
+      date: getTodayKey(),
+      waistCm,
+      chestCm,
+      armCm,
+      thighCm,
+    });
+    setWaistInput('');
+    setChestInput('');
+    setArmInput('');
+    setThighInput('');
+    Alert.alert('Ölçüm Kaydedildi', 'Mezura kaydın eklendi.');
   };
 
   const progressPct = Math.min(100, Math.round((profile.currentWeek / 16) * 100));
 
+  const fmtDelta = (v?: number) => {
+    if (v === undefined) return '—';
+    return `${v > 0 ? '+' : ''}${v} cm`;
+  };
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.pageTitle}>İlerleme & Kilo Hızı</Text>
+      <Text style={styles.pageTitle}>İlerleme, Ölçüm & Hedefler</Text>
 
       {/* 16 Haftalık Program İlerlemesi */}
       <View style={styles.card}>
@@ -154,9 +248,9 @@ export function ProgressScreen({
         </Text>
       </View>
 
-      {/* Kilo & Hedef Girişi */}
+      {/* Tartı & Günlük Hedef Ayarları */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Kilo & Hedef Ayarları</Text>
+        <Text style={styles.cardTitle}>Tartı & Günlük Hedefler</Text>
 
         <Text style={styles.inputLabel}>Bugünkü Kilon (kg)</Text>
         <View style={styles.inputRow}>
@@ -165,7 +259,7 @@ export function ProgressScreen({
             value={weightInput}
             onChangeText={setWeightInput}
             keyboardType="decimal-pad"
-            placeholder="110"
+            placeholder="148"
             placeholderTextColor={colors.textMuted}
           />
           <TouchableOpacity style={styles.primaryBtn} onPress={handleSaveWeight}>
@@ -173,22 +267,154 @@ export function ProgressScreen({
           </TouchableOpacity>
         </View>
 
-        <Text style={[styles.inputLabel, { marginTop: 12 }]}>
-          Hedef Kilon (Protein hedefi buradan hesaplanır)
-        </Text>
-        <View style={styles.inputRow}>
-          <TextInput
-            style={styles.input}
-            value={targetInput}
-            onChangeText={setTargetInput}
-            keyboardType="decimal-pad"
-            placeholder="82"
-            placeholderTextColor={colors.textMuted}
-          />
-          <TouchableOpacity style={styles.secondaryBtn} onPress={handleSaveTarget}>
-            <Text style={styles.secondaryBtnText}>Güncelle</Text>
-          </TouchableOpacity>
+        <View style={styles.gridRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>Hedef Kilo (kg)</Text>
+            <TextInput
+              style={styles.input}
+              value={targetInput}
+              onChangeText={setTargetInput}
+              keyboardType="decimal-pad"
+              placeholder="95"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>Günlük Kalori</Text>
+            <TextInput
+              style={styles.input}
+              value={calTargetInput}
+              onChangeText={setCalTargetInput}
+              keyboardType="number-pad"
+              placeholder="2200"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>Günlük Adım</Text>
+            <TextInput
+              style={styles.input}
+              value={stepTargetInput}
+              onChangeText={setStepTargetInput}
+              keyboardType="number-pad"
+              placeholder="7000"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
         </View>
+
+        <TouchableOpacity
+          style={[styles.secondaryBtn, { marginTop: 10, paddingVertical: 11, alignItems: 'center' }]}
+          onPress={handleSaveGoals}
+        >
+          <Text style={styles.secondaryBtnText}>Hedefleri Güncelle</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Mezura Vücut Ölçümleri Kartı */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>📏 Vücut Ölçümleri (Mezura · cm)</Text>
+        <Text style={[styles.muted, { marginTop: 2, marginBottom: 8 }]}>
+          2 haftada bir ölç. Tartı sabit kalsa bile belin inceliyorsa yağ yakıp kas koruyorsun demektir.
+        </Text>
+
+        {measurementDelta && (
+          <View style={styles.deltaBox}>
+            <Text style={styles.deltaTitle}>Toplam Değişim (İlk → Son Ölçüm)</Text>
+            <View style={styles.deltaRow}>
+              <Text style={styles.deltaItem}>Bel: {fmtDelta(measurementDelta.waist)}</Text>
+              <Text style={styles.deltaItem}>Göğüs: {fmtDelta(measurementDelta.chest)}</Text>
+              <Text style={styles.deltaItem}>Kol: {fmtDelta(measurementDelta.arm)}</Text>
+              <Text style={styles.deltaItem}>Uyluk: {fmtDelta(measurementDelta.thigh)}</Text>
+            </View>
+          </View>
+        )}
+
+        <View style={styles.gridRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>Bel (cm)</Text>
+            <TextInput
+              style={styles.input}
+              value={waistInput}
+              onChangeText={setWaistInput}
+              keyboardType="decimal-pad"
+              placeholder="örn. 128"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>Göğüs (cm)</Text>
+            <TextInput
+              style={styles.input}
+              value={chestInput}
+              onChangeText={setChestInput}
+              keyboardType="decimal-pad"
+              placeholder="örn. 132"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
+        </View>
+
+        <View style={styles.gridRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>Kol (cm)</Text>
+            <TextInput
+              style={styles.input}
+              value={armInput}
+              onChangeText={setArmInput}
+              keyboardType="decimal-pad"
+              placeholder="örn. 42"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>Uyluk (cm)</Text>
+            <TextInput
+              style={styles.input}
+              value={thighInput}
+              onChangeText={setThighInput}
+              keyboardType="decimal-pad"
+              placeholder="örn. 72"
+              placeholderTextColor={colors.textMuted}
+            />
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={[styles.primaryBtn, { marginTop: 10, paddingVertical: 11, alignItems: 'center' }]}
+          onPress={handleSaveMeasurement}
+        >
+          <Text style={styles.primaryBtnText}>Mezura Ölçümünü Kaydet</Text>
+        </TouchableOpacity>
+
+        {measurements.length > 0 && (
+          <View style={{ marginTop: 10 }}>
+            {measurements.slice(0, 6).map((m) => (
+              <View key={m.id} style={styles.historyRow}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.historyTitle}>{m.date}</Text>
+                  <Text style={styles.muted}>
+                    {[
+                      m.waistCm ? `Bel ${m.waistCm}` : null,
+                      m.chestCm ? `Göğüs ${m.chestCm}` : null,
+                      m.armCm ? `Kol ${m.armCm}` : null,
+                      m.thighCm ? `Uyluk ${m.thighCm}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}{' '}
+                    cm
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => onDeleteMeasurement(m.id)}
+                >
+                  <Text style={styles.deleteBtnText}>Sil</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
 
       {/* Son Antrenmanlar */}
@@ -298,18 +524,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   smallBtnText: { color: colors.text, fontSize: 12, fontWeight: '700' },
-  inputLabel: { color: colors.textMuted, fontSize: 12, marginTop: 8, marginBottom: 6 },
+  inputLabel: { color: colors.textMuted, fontSize: 11, marginTop: 8, marginBottom: 4 },
   inputRow: { flexDirection: 'row', gap: 8 },
+  gridRow: { flexDirection: 'row', gap: 8 },
   input: {
     flex: 1,
     backgroundColor: colors.bg,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     color: colors.text,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
   },
   primaryBtn: {
@@ -328,6 +555,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondaryBtnText: { color: colors.text, fontWeight: '700', fontSize: 14 },
+  deltaBox: {
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    padding: 10,
+    marginBottom: 8,
+  },
+  deltaTitle: { color: colors.primary, fontSize: 12, fontWeight: '800', marginBottom: 4 },
+  deltaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  deltaItem: { color: colors.text, fontSize: 12, fontWeight: '700' },
   historyRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -337,7 +575,6 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   historyTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  historyBadge: { color: colors.primary, fontSize: 12, fontWeight: '800' },
   deleteBtn: {
     backgroundColor: colors.dangerSoft,
     borderWidth: 1,

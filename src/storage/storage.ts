@@ -14,6 +14,8 @@ export function getTodayKey(): string {
 export const EMPTY_HABITS: DailyHabits = {
   proteinGrams: 0,
   waterMl: 0,
+  caloriesKcal: 0,
+  steps: 0,
   vitaminC: false,
   collagen: false,
   sunscreen: false,
@@ -22,14 +24,17 @@ export const EMPTY_HABITS: DailyHabits = {
 
 export const DEFAULT_STATE: AppState = {
   profile: {
-    currentWeightKg: 110,
-    targetWeightKg: 82,
+    currentWeightKg: 148,
+    targetWeightKg: 95,
+    dailyCalorieTarget: 2200,
+    dailyStepTarget: 7000,
     currentWeek: 1,
     nextDayId: 'A',
   },
   sessions: [],
   habitsByDate: {},
   weightHistory: [],
+  measurements: [],
   waterReminder: {
     enabled: false,
     intervalHours: 2,
@@ -43,11 +48,19 @@ export async function loadAppState(): Promise<AppState> {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw) as Partial<AppState>;
+
+    // Eski günlük kayıtlarda caloriesKcal / steps yoksa 0 ile tamamla
+    const normalizedHabits: Record<string, DailyHabits> = {};
+    for (const [dateKey, h] of Object.entries(parsed.habitsByDate ?? {})) {
+      normalizedHabits[dateKey] = { ...EMPTY_HABITS, ...h };
+    }
+
     return {
       profile: { ...DEFAULT_STATE.profile, ...(parsed.profile ?? {}) },
       sessions: parsed.sessions ?? [],
-      habitsByDate: parsed.habitsByDate ?? {},
+      habitsByDate: normalizedHabits,
       weightHistory: parsed.weightHistory ?? [],
+      measurements: parsed.measurements ?? [],
       waterReminder: {
         ...DEFAULT_STATE.waterReminder,
         ...(parsed.waterReminder ?? {}),

@@ -66,6 +66,8 @@ export interface WorkoutSessionRecord {
 export interface DailyHabits {
   proteinGrams: number;
   waterMl: number;
+  caloriesKcal: number;
+  steps: number;
   vitaminC: boolean;
   collagen: boolean;
   sunscreen: boolean;
@@ -77,9 +79,20 @@ export interface WeightEntry {
   weightKg: number;
 }
 
+export interface BodyMeasurement {
+  id: string;
+  date: string; // YYYY-MM-DD
+  waistCm?: number;
+  chestCm?: number;
+  armCm?: number;
+  thighCm?: number;
+}
+
 export interface UserProfile {
   currentWeightKg: number;
   targetWeightKg: number;
+  dailyCalorieTarget: number;
+  dailyStepTarget: number;
   currentWeek: number; // 1..16
   nextDayId: DayId;
 }
@@ -96,5 +109,6 @@ export interface AppState {
   sessions: WorkoutSessionRecord[];
   habitsByDate: Record<string, DailyHabits>;
   weightHistory: WeightEntry[];
+  measurements: BodyMeasurement[];
   waterReminder: WaterReminderSettings;
 }

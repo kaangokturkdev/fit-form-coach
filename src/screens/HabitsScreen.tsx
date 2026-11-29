@@ -34,21 +34,43 @@ export function HabitsScreen({
 }: Props) {
   const [reminderStatus, setReminderStatus] = useState<string | null>(null);
 
-  // Hedef kiloya göre günlük 1.6 g/kg protein hedefi
   const proteinTarget = Math.round(profile.targetWeightKg * 1.6);
   const waterTargetMl = 3000;
+  const calorieTarget = profile.dailyCalorieTarget || 2200;
+  const stepTarget = profile.dailyStepTarget || 7000;
 
   const proteinPct = Math.min(
     100,
     Math.round((habits.proteinGrams / proteinTarget) * 100)
   );
   const waterPct = Math.min(100, Math.round((habits.waterMl / waterTargetMl) * 100));
+  const caloriePct = Math.min(
+    100,
+    Math.round(((habits.caloriesKcal ?? 0) / calorieTarget) * 100)
+  );
+  const caloriesOver = (habits.caloriesKcal ?? 0) > calorieTarget;
+  const stepPct = Math.min(
+    100,
+    Math.round(((habits.steps ?? 0) / stepTarget) * 100)
+  );
 
   const addProtein = (g: number) =>
     onUpdateHabits({ ...habits, proteinGrams: Math.max(0, habits.proteinGrams + g) });
 
   const addWater = (ml: number) =>
     onUpdateHabits({ ...habits, waterMl: Math.max(0, habits.waterMl + ml) });
+
+  const addCalories = (kcal: number) =>
+    onUpdateHabits({
+      ...habits,
+      caloriesKcal: Math.max(0, (habits.caloriesKcal ?? 0) + kcal),
+    });
+
+  const addSteps = (count: number) =>
+    onUpdateHabits({
+      ...habits,
+      steps: Math.max(0, (habits.steps ?? 0) + count),
+    });
 
   const toggle = (key: 'vitaminC' | 'collagen' | 'sunscreen' | 'sleep7h') =>
     onUpdateHabits({ ...habits, [key]: !habits[key] });
@@ -71,19 +93,114 @@ export function HabitsScreen({
   };
 
   const scheduledCount = getReminderTimes(waterReminder).length;
+  const remainingKcal = calorieTarget - (habits.caloriesKcal ?? 0);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.pageTitle}>Cilt & Kas Koruma</Text>
+      <Text style={styles.pageTitle}>Cilt, Beslenme & Adım</Text>
       <Text style={styles.pageSub}>
-        Kilo verirken kas kaybını ve sarkmayı önleyen günlük beslenme & cilt destekleri
+        Kilo verirken kas kaybını ve sarkmayı önleyen günlük hedefler
       </Text>
+
+      {/* Günlük Kalori Hedefi Kartı */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={styles.cardTitle}>🔥 Günlük Kalori</Text>
+            <Text style={styles.cardHint}>
+              {caloriesOver
+                ? `Hedefi ${Math.abs(remainingKcal)} kcal aştın`
+                : `Kalan güvenli bütçe: ${remainingKcal} kcal`}
+            </Text>
+          </View>
+          <Text
+            style={[
+              styles.metricValue,
+              { color: caloriesOver ? colors.warning : colors.primary },
+            ]}
+          >
+            {habits.caloriesKcal ?? 0} / {calorieTarget}
+          </Text>
+        </View>
+
+        <View style={styles.barTrack}>
+          <View
+            style={[
+              styles.barFill,
+              {
+                width: `${caloriePct}%`,
+                backgroundColor: caloriesOver ? colors.warning : colors.primary,
+              },
+            ]}
+          />
+        </View>
+
+        <View style={styles.quickRow}>
+          {[250, 500, 750].map((kcal) => (
+            <TouchableOpacity
+              key={kcal}
+              style={styles.quickBtn}
+              onPress={() => addCalories(kcal)}
+            >
+              <Text style={styles.quickBtnText}>+{kcal}</Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity
+            style={styles.resetBtn}
+            onPress={() => onUpdateHabits({ ...habits, caloriesKcal: 0 })}
+          >
+            <Text style={styles.resetBtnText}>Sıfırla</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Günlük Adım Hedefi Kartı */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={styles.cardTitle}>👟 Günlük Adım</Text>
+            <Text style={styles.cardHint}>
+              Eklem dostu yağ yakımı (Hedef: {stepTarget.toLocaleString('tr-TR')} adım)
+            </Text>
+          </View>
+          <Text style={[styles.metricValue, { color: colors.accent }]}>
+            {(habits.steps ?? 0).toLocaleString('tr-TR')}
+          </Text>
+        </View>
+
+        <View style={styles.barTrack}>
+          <View
+            style={[
+              styles.barFill,
+              { width: `${stepPct}%`, backgroundColor: colors.accent },
+            ]}
+          />
+        </View>
+
+        <View style={styles.quickRow}>
+          {[1000, 2500, 5000].map((st) => (
+            <TouchableOpacity
+              key={st}
+              style={styles.quickBtn}
+              onPress={() => addSteps(st)}
+            >
+              <Text style={styles.quickBtnText}>+{st}</Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity
+            style={styles.resetBtn}
+            onPress={() => onUpdateHabits({ ...habits, steps: 0 })}
+          >
+            <Text style={styles.resetBtnText}>Sıfırla</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
 
       {/* Protein Kartı */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View>
-            <Text style={styles.cardTitle}>Günlük Protein</Text>
+            <Text style={styles.cardTitle}>🥩 Günlük Protein</Text>
             <Text style={styles.cardHint}>
               Hedef kilon ({profile.targetWeightKg} kg) × 1.6 g/kg
             </Text>
@@ -120,7 +237,7 @@ export function HabitsScreen({
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View>
-            <Text style={styles.cardTitle}>Su Tüketimi</Text>
+            <Text style={styles.cardTitle}>💧 Su Tüketimi</Text>
             <Text style={styles.cardHint}>Deri nemi ve elastikiyeti için min. 3 L</Text>
           </View>
           <Text style={[styles.metricValue, { color: colors.accent }]}>
@@ -288,7 +405,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
   cardHint: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
-  metricValue: { color: colors.primary, fontSize: 16, fontWeight: '800' },
+  metricValue: { color: colors.primary, fontSize: 15, fontWeight: '800' },
   barTrack: {
     height: 10,
     backgroundColor: colors.surfaceAlt,

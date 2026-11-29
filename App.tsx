@@ -25,6 +25,7 @@ import {
   AppState,
   DailyHabits,
   UserProfile,
+  WaterReminderSettings,
   WeightEntry,
   WorkoutSessionRecord,
 } from './src/types';
@@ -125,6 +126,13 @@ export default function App() {
     [persist, todayKey]
   );
 
+  const handleUpdateWaterReminder = useCallback(
+    (waterReminder: WaterReminderSettings) => {
+      persist((prev) => ({ ...prev, waterReminder }));
+    },
+    [persist]
+  );
+
   const handleUpdateProfile = useCallback(
     (profile: UserProfile) => {
       persist((prev) => ({ ...prev, profile }));
@@ -180,7 +188,9 @@ export default function App() {
             <HabitsScreen
               profile={state.profile}
               habits={todayHabits}
+              waterReminder={state.waterReminder}
               onUpdateHabits={handleUpdateHabits}
+              onUpdateWaterReminder={handleUpdateWaterReminder}
             />
           )}
           {tab === 'progress' && (

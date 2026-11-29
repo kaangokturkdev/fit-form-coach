@@ -30,6 +30,12 @@ export const DEFAULT_STATE: AppState = {
   sessions: [],
   habitsByDate: {},
   weightHistory: [],
+  waterReminder: {
+    enabled: false,
+    intervalHours: 2,
+    startHour: 9,
+    endHour: 22,
+  },
 };
 
 export async function loadAppState(): Promise<AppState> {
@@ -42,6 +48,10 @@ export async function loadAppState(): Promise<AppState> {
       sessions: parsed.sessions ?? [],
       habitsByDate: parsed.habitsByDate ?? {},
       weightHistory: parsed.weightHistory ?? [],
+      waterReminder: {
+        ...DEFAULT_STATE.waterReminder,
+        ...(parsed.waterReminder ?? {}),
+      },
     };
   } catch {
     return DEFAULT_STATE;

@@ -84,9 +84,17 @@ export interface UserProfile {
   nextDayId: DayId;
 }
 
+export interface WaterReminderSettings {
+  enabled: boolean;
+  intervalHours: 1 | 1.5 | 2 | 3;
+  startHour: number;
+  endHour: number;
+}
+
 export interface AppState {
   profile: UserProfile;
   sessions: WorkoutSessionRecord[];
   habitsByDate: Record<string, DailyHabits>;
   weightHistory: WeightEntry[];
+  waterReminder: WaterReminderSettings;
 }

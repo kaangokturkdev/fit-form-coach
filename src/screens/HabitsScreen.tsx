@@ -1,20 +1,47 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { colors, radius, spacing } from '../theme';
-import { DailyHabits, UserProfile } from '../types';
+import { DailyHabits, UserProfile, WaterReminderSettings } from '../types';
+import {
+  getReminderTimes,
+  sendTestWaterReminder,
+  syncWaterReminders,
+} from '../utils/waterReminders';
 
 interface Props {
   profile: UserProfile;
   habits: DailyHabits;
+  waterReminder: WaterReminderSettings;
   onUpdateHabits: (next: DailyHabits) => void;
+  onUpdateWaterReminder: (next: WaterReminderSettings) => void;
 }
 
-export function HabitsScreen({ profile, habits, onUpdateHabits }: Props) {
+export function HabitsScreen({
+  profile,
+  habits,
+  waterReminder,
+  onUpdateHabits,
+  onUpdateWaterReminder,
+}: Props) {
+  const [reminderStatus, setReminderStatus] = useState<string | null>(null);
+
   // Hedef kiloya göre günlük 1.6 g/kg protein hedefi
   const proteinTarget = Math.round(profile.targetWeightKg * 1.6);
   const waterTargetMl = 3000;
 
-  const proteinPct = Math.min(100, Math.round((habits.proteinGrams / proteinTarget) * 100));
+  const proteinPct = Math.min(
+    100,
+    Math.round((habits.proteinGrams / proteinTarget) * 100)
+  );
   const waterPct = Math.min(100, Math.round((habits.waterMl / waterTargetMl) * 100));
 
   const addProtein = (g: number) =>
@@ -25,6 +52,25 @@ export function HabitsScreen({ profile, habits, onUpdateHabits }: Props) {
 
   const toggle = (key: 'vitaminC' | 'collagen' | 'sunscreen' | 'sleep7h') =>
     onUpdateHabits({ ...habits, [key]: !habits[key] });
+
+  const applyReminderChange = async (next: WaterReminderSettings) => {
+    onUpdateWaterReminder(next);
+    const res = await syncWaterReminders(next);
+    setReminderStatus(res.message);
+    if (!res.ok && Platform.OS !== 'web') {
+      Alert.alert('Bildirim İzni', res.message);
+    }
+  };
+
+  const handleTestReminder = async () => {
+    const res = await sendTestWaterReminder();
+    setReminderStatus(res.message);
+    if (Platform.OS !== 'web') {
+      Alert.alert(res.ok ? 'Test Planlandı' : 'Uyarı', res.message);
+    }
+  };
+
+  const scheduledCount = getReminderTimes(waterReminder).length;
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -108,6 +154,65 @@ export function HabitsScreen({ profile, habits, onUpdateHabits }: Props) {
             <Text style={styles.resetBtnText}>Sıfırla</Text>
           </TouchableOpacity>
         </View>
+      </View>
+
+      {/* Su Hatırlatıcısı Kartı */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={styles.cardTitle}>⏰ Su Hatırlatıcısı</Text>
+            <Text style={styles.cardHint}>
+              {waterReminder.enabled
+                ? `0${waterReminder.startHour}:00 – ${waterReminder.endHour}:00 arası günde ${scheduledCount} bildirim`
+                : 'Gün içinde düzenli su içmen için telefonuna bildirim gönderir'}
+            </Text>
+          </View>
+          <Switch
+            value={waterReminder.enabled}
+            onValueChange={(enabled) =>
+              applyReminderChange({ ...waterReminder, enabled })
+            }
+            trackColor={{ false: colors.surfaceAlt, true: colors.accent }}
+            thumbColor={colors.white}
+          />
+        </View>
+
+        <Text style={styles.subLabel}>Hatırlatma Sıklığı</Text>
+        <View style={styles.intervalRow}>
+          {([1, 1.5, 2, 3] as const).map((hrs) => {
+            const active = waterReminder.intervalHours === hrs;
+            return (
+              <TouchableOpacity
+                key={hrs}
+                style={[styles.intervalBtn, active && styles.intervalBtnActive]}
+                onPress={() =>
+                  applyReminderChange({
+                    ...waterReminder,
+                    intervalHours: hrs,
+                    enabled: true,
+                  })
+                }
+              >
+                <Text
+                  style={[
+                    styles.intervalBtnText,
+                    active && styles.intervalBtnTextActive,
+                  ]}
+                >
+                  {hrs} sa
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <TouchableOpacity style={styles.testBtn} onPress={handleTestReminder}>
+          <Text style={styles.testBtnText}>🔔 Test Bildirimi Gönder (5 sn)</Text>
+        </TouchableOpacity>
+
+        {reminderStatus ? (
+          <Text style={styles.statusNote}>{reminderStatus}</Text>
+        ) : null}
       </View>
 
       {/* Günlük Kontrol Listesi */}
@@ -213,6 +318,38 @@ const styles = StyleSheet.create({
     marginLeft: 'auto',
   },
   resetBtnText: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  subLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  intervalRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  intervalBtn: {
+    flex: 1,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  intervalBtnActive: {
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accent,
+  },
+  intervalBtnText: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
+  intervalBtnTextActive: { color: colors.accent, fontWeight: '800' },
+  testBtn: {
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  testBtnText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
+  statusNote: {
+    color: colors.primary,
+    fontSize: 12,
+    marginTop: 8,
+    lineHeight: 17,
+  },
   checkRow: {
     flexDirection: 'row',
     alignItems: 'center',

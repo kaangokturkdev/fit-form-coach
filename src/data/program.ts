@@ -1,4 +1,4 @@
-import { DayId, ExerciseDef, PhaseDef, WorkoutDay, WorkoutSessionRecord } from '../types';
+import { DayId, DaysPerWeek, ExerciseDef, PhaseDef, WorkoutDay, WorkoutSessionRecord } from '../types';
 
 export const PHASES: PhaseDef[] = [
   {
@@ -297,7 +297,7 @@ const EX: Record<string, ExerciseDef> = {
 export const WORKOUT_DAYS: Record<DayId, WorkoutDay> = {
   A: {
     id: 'A',
-    weekday: 'Pazartesi',
+    shortLabel: 'A',
     title: 'Gün A — Temel Tüm Vücut',
     subtitle: 'Bacak, Göğüs, Sırt, Omuz & Arka Kol',
     cardioNote: '15 dk hafif eğimli yürüyüş veya bisiklet (%65–70 nabız)',
@@ -312,7 +312,7 @@ export const WORKOUT_DAYS: Record<DayId, WorkoutDay> = {
   },
   B: {
     id: 'B',
-    weekday: 'Çarşamba',
+    shortLabel: 'B',
     title: 'Gün B — Sırt, İç Bacak & Core',
     subtitle: 'Ön Bacak, Geniş Sırt, İç Uyluk, Ön Kol & Karın',
     cardioNote: '15 dk yatay bisiklet veya eliptik (%65–70 nabız)',
@@ -327,7 +327,7 @@ export const WORKOUT_DAYS: Record<DayId, WorkoutDay> = {
   },
   C: {
     id: 'C',
-    weekday: 'Cuma',
+    shortLabel: 'C',
     title: 'Gün C — Dengeli Tüm Vücut',
     subtitle: 'Fujita (2023) Deri Kalınlığı + Kollar',
     cardioNote: '15–20 dk eğimli yürüyüş (%65–70 nabız)',
@@ -341,7 +341,110 @@ export const WORKOUT_DAYS: Record<DayId, WorkoutDay> = {
       { ...EX.arm_curl, defaultSets: 2 },
     ],
   },
+  U1: {
+    id: 'U1',
+    shortLabel: 'Üst A',
+    title: 'Üst Vücut A — Göğüs, Sırt & Omuz',
+    subtitle: 'İtme + Çekme Dengesi, Kollar',
+    cardioNote: '15 dk hafif eğimli yürüyüş (%65–70 nabız)',
+    exercises: [
+      EX.chest_press,
+      EX.seated_row,
+      EX.shoulder_press,
+      EX.lat_pulldown,
+      EX.triceps_pushdown,
+      EX.arm_curl,
+    ],
+  },
+  L1: {
+    id: 'L1',
+    shortLabel: 'Alt A',
+    title: 'Alt Vücut A — Bacak & Core',
+    subtitle: 'Ön/Arka Bacak, İç Uyluk & Karın',
+    cardioNote: '15 dk yatay bisiklet veya eliptik (%65–70 nabız)',
+    exercises: [
+      EX.leg_press,
+      EX.leg_curl,
+      EX.leg_extension,
+      EX.hip_adduction,
+      EX.ab_crunch,
+    ],
+  },
+  U2: {
+    id: 'U2',
+    shortLabel: 'Üst B',
+    title: 'Üst Vücut B — Sırt Ağırlıklı',
+    subtitle: 'Geniş Sırt, Göğüs, Omuz & Kollar',
+    cardioNote: '15 dk eğimli yürüyüş (%65–70 nabız)',
+    exercises: [
+      EX.lat_pulldown,
+      EX.pec_deck,
+      EX.seated_row,
+      EX.shoulder_press,
+      EX.arm_curl,
+      EX.triceps_pushdown,
+    ],
+  },
+  L2: {
+    id: 'L2',
+    shortLabel: 'Alt B',
+    title: 'Alt Vücut B — Bacak & Core',
+    subtitle: 'Ön Bacak Odaklı, İç Uyluk & Karın',
+    cardioNote: '15–20 dk yatay bisiklet (%65–70 nabız)',
+    exercises: [
+      EX.leg_press,
+      EX.leg_extension,
+      EX.leg_curl,
+      EX.hip_adduction,
+      EX.ab_crunch,
+    ],
+  },
+  F: {
+    id: 'F',
+    shortLabel: 'Kol+',
+    title: 'Gün 5 — Kol, Core & Kardiyo',
+    subtitle: 'Hafif Gün: Kollar, Göğüs, İç Uyluk & Karın',
+    cardioNote: '25–30 dk eğimli yürüyüş veya eliptik (%60–70 nabız)',
+    exercises: [
+      EX.pec_deck,
+      EX.arm_curl,
+      EX.triceps_pushdown,
+      EX.hip_adduction,
+      EX.ab_crunch,
+    ],
+  },
 };
+
+export const DAY_ROTATIONS: Record<DaysPerWeek, DayId[]> = {
+  3: ['A', 'B', 'C'],
+  4: ['U1', 'L1', 'U2', 'L2'],
+  5: ['U1', 'L1', 'U2', 'L2', 'F'],
+};
+
+export const DEFAULT_WEEKDAYS: Record<DaysPerWeek, number[]> = {
+  3: [1, 3, 5],
+  4: [1, 2, 4, 5],
+  5: [1, 2, 4, 5, 6],
+};
+
+/** ISO hafta günü (1=Pazartesi ... 7=Pazar) */
+export const WEEKDAY_SHORT: Record<number, string> = {
+  1: 'Pzt', 2: 'Sal', 3: 'Çar', 4: 'Per', 5: 'Cum', 6: 'Cmt', 7: 'Paz',
+};
+
+export const WEEKDAY_FULL: Record<number, string> = {
+  1: 'Pazartesi', 2: 'Salı', 3: 'Çarşamba', 4: 'Perşembe', 5: 'Cuma', 6: 'Cumartesi', 7: 'Pazar',
+};
+
+export function getTodayIsoWeekday(date: Date = new Date()): number {
+  const d = date.getDay();
+  return d === 0 ? 7 : d;
+}
+
+export function getDayRotation(daysPerWeek: DaysPerWeek): DayId[] {
+  return DAY_ROTATIONS[daysPerWeek] ?? DAY_ROTATIONS[3];
+}
+
 
 export interface ProgressionSuggestion {
   recommendedKg: number;
@@ -400,8 +503,9 @@ export function getProgressionSuggestion(
   };
 }
 
-export function getNextDayId(current: DayId): DayId {
-  if (current === 'A') return 'B';
-  if (current === 'B') return 'C';
-  return 'A';
+export function getNextDayId(current: DayId, daysPerWeek: DaysPerWeek = 3): DayId {
+  const rotation = getDayRotation(daysPerWeek);
+  const idx = rotation.indexOf(current);
+  if (idx === -1) return rotation[0];
+  return rotation[(idx + 1) % rotation.length];
 }

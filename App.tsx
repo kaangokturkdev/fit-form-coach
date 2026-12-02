@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { RestTimerBar } from './src/components/RestTimerBar';
-import { getNextDayId } from './src/data/program';
+import { getDayRotation, getNextDayId } from './src/data/program';
 import { HabitsScreen } from './src/screens/HabitsScreen';
 import { ProgressScreen } from './src/screens/ProgressScreen';
 import { WorkoutScreen } from './src/screens/WorkoutScreen';
@@ -26,6 +26,7 @@ import {
   BodyMeasurement,
   DailyHabits,
   DayId,
+  DaysPerWeek,
   UserProfile,
   WaterReminderSettings,
   WeightEntry,
@@ -63,9 +64,10 @@ export default function App() {
     (record: WorkoutSessionRecord) => {
       persist((prev) => {
         const nextSessions = [record, ...prev.sessions];
-        const nextDayId = getNextDayId(record.dayId);
-        // Her 3 antrenmanda bir sonraki haftaya otomatik geç
-        const shouldAdvanceWeek = nextSessions.length % 3 === 0;
+        const perWeek = prev.profile.daysPerWeek ?? 3;
+        const nextDayId = getNextDayId(record.dayId, perWeek);
+        // Haftalık gün sayısı kadar antrenmanda bir sonraki haftaya otomatik geç
+        const shouldAdvanceWeek = nextSessions.length % perWeek === 0;
         const nextWeek = shouldAdvanceWeek
           ? Math.min(16, prev.profile.currentWeek + 1)
           : prev.profile.currentWeek;
@@ -93,15 +95,19 @@ export default function App() {
 
         const wasLatest = prev.sessions[0]?.id === sessionId;
         const hadAdvancedWeek =
-          wasLatest && prev.sessions.length % 3 === 0 && prev.profile.currentWeek > 1;
+          wasLatest &&
+          prev.sessions.length % (prev.profile.daysPerWeek ?? 3) === 0 && prev.profile.currentWeek > 1;
         const nextSessions = prev.sessions.filter((s) => s.id !== sessionId);
+
+        const currentRotation = getDayRotation(prev.profile.daysPerWeek ?? 3);
+        const canRevertDay = wasLatest && currentRotation.includes(target.dayId);
 
         return {
           ...prev,
           sessions: nextSessions,
           profile: {
             ...prev.profile,
-            nextDayId: wasLatest ? target.dayId : prev.profile.nextDayId,
+            nextDayId: canRevertDay ? target.dayId : prev.profile.nextDayId,
             currentWeek: hadAdvancedWeek
               ? prev.profile.currentWeek - 1
               : prev.profile.currentWeek,
@@ -190,6 +196,27 @@ export default function App() {
     [persist]
   );
 
+  const handleUpdateSchedule = useCallback(
+    (daysPerWeek: DaysPerWeek, trainingWeekdays: number[]) => {
+      persist((prev) => {
+        const rotation = getDayRotation(daysPerWeek);
+        const keepNext =
+          prev.profile.daysPerWeek === daysPerWeek &&
+          rotation.includes(prev.profile.nextDayId);
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            daysPerWeek,
+            trainingWeekdays: [...trainingWeekdays].sort((a, b) => a - b),
+            nextDayId: keepNext ? prev.profile.nextDayId : rotation[0],
+          },
+        };
+      });
+    },
+    [persist]
+  );
+
   const handleTickRest = useCallback(() => {
     setRestTimer((curr) =>
       curr ? { ...curr, secondsLeft: Math.max(0, curr.secondsLeft - 1) } : null
@@ -217,6 +244,7 @@ export default function App() {
               sessions={state.sessions}
               exerciseOrderByDay={state.exerciseOrderByDay}
               onReorderExercises={handleReorderExercises}
+              onUpdateSchedule={handleUpdateSchedule}
               onStartRest={(seconds, exerciseName) =>
                 setRestTimer({ secondsLeft: seconds, exerciseName })
               }

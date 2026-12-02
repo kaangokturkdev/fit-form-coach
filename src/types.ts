@@ -1,4 +1,6 @@
-export type DayId = 'A' | 'B' | 'C';
+export type DayId = 'A' | 'B' | 'C' | 'U1' | 'L1' | 'U2' | 'L2' | 'F';
+
+export type DaysPerWeek = 3 | 4 | 5;
 
 export interface ExerciseDef {
   id: string;
@@ -23,7 +25,7 @@ export interface ExerciseDef {
 
 export interface WorkoutDay {
   id: DayId;
-  weekday: string;
+  shortLabel: string;
   title: string;
   subtitle: string;
   cardioNote: string;
@@ -95,6 +97,8 @@ export interface UserProfile {
   dailyStepTarget: number;
   currentWeek: number; // 1..16
   nextDayId: DayId;
+  daysPerWeek: DaysPerWeek;
+  trainingWeekdays: number[]; // ISO: 1=Pazartesi ... 7=Pazar
 }
 
 export interface WaterReminderSettings {

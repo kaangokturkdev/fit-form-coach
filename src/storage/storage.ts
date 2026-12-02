@@ -30,6 +30,8 @@ export const DEFAULT_STATE: AppState = {
     dailyStepTarget: 7000,
     currentWeek: 1,
     nextDayId: 'A',
+    daysPerWeek: 3,
+    trainingWeekdays: [1, 3, 5],
   },
   sessions: [],
   habitsByDate: {},

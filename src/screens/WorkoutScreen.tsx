@@ -10,13 +10,19 @@ import {
 import { ExerciseGuideModal } from '../components/ExerciseGuideModal';
 import {
   getPhaseForWeek,
+  getDayRotation,
   getProgressionSuggestion,
+  getTodayIsoWeekday,
+  DEFAULT_WEEKDAYS,
+  WEEKDAY_FULL,
+  WEEKDAY_SHORT,
   WORKOUT_DAYS,
 } from '../data/program';
 import { getTodayKey } from '../storage/storage';
 import { colors, radius, spacing } from '../theme';
 import {
   DayId,
+  DaysPerWeek,
   ExerciseDef,
   SetLog,
   UserProfile,
@@ -28,6 +34,7 @@ interface Props {
   sessions: WorkoutSessionRecord[];
   exerciseOrderByDay: Partial<Record<DayId, string[]>>;
   onReorderExercises: (dayId: DayId, orderedIds: string[] | null) => void;
+  onUpdateSchedule: (daysPerWeek: DaysPerWeek, weekdays: number[]) => void;
   onStartRest: (seconds: number, exerciseName: string) => void;
   onCompleteWorkout: (record: WorkoutSessionRecord) => void;
 }
@@ -37,6 +44,7 @@ export function WorkoutScreen({
   sessions,
   exerciseOrderByDay,
   onReorderExercises,
+  onUpdateSchedule,
   onStartRest,
   onCompleteWorkout,
 }: Props) {
@@ -46,16 +54,59 @@ export function WorkoutScreen({
   const [activeGuideEx, setActiveGuideEx] = useState<ExerciseDef | null>(null);
   const [reorderMode, setReorderMode] = useState(false);
   const [logs, setLogs] = useState<Record<string, SetLog[]>>({});
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+
+  const daysPerWeek: DaysPerWeek = profile.daysPerWeek ?? 3;
+  const trainingWeekdays = useMemo(() => {
+    const list = profile.trainingWeekdays ?? DEFAULT_WEEKDAYS[daysPerWeek];
+    return list.length === daysPerWeek ? [...list].sort((a, b) => a - b) : DEFAULT_WEEKDAYS[daysPerWeek];
+  }, [profile.trainingWeekdays, daysPerWeek]);
+  const rotation = getDayRotation(daysPerWeek);
+
+  const [draftDays, setDraftDays] = useState<DaysPerWeek>(daysPerWeek);
+  const [draftWeekdays, setDraftWeekdays] = useState<number[]>(trainingWeekdays);
+
+  const openSchedule = () => {
+    setDraftDays(daysPerWeek);
+    setDraftWeekdays(trainingWeekdays);
+    setScheduleOpen(true);
+  };
+
+  const chooseDraftDays = (n: DaysPerWeek) => {
+    setDraftDays(n);
+    setDraftWeekdays(DEFAULT_WEEKDAYS[n]);
+  };
+
+  const toggleDraftWeekday = (wd: number) => {
+    setDraftWeekdays((prev) => {
+      if (prev.includes(wd)) return prev.filter((x) => x !== wd);
+      if (prev.length >= draftDays) return prev; // limit dolu
+      return [...prev, wd].sort((a, b) => a - b);
+    });
+  };
+
+  const saveSchedule = () => {
+    if (draftWeekdays.length !== draftDays) return;
+    onUpdateSchedule(draftDays, draftWeekdays);
+    setScheduleOpen(false);
+  };
+
+  const todayIso = getTodayIsoWeekday();
+  const todayIdx = trainingWeekdays.indexOf(todayIso);
+  const isTrainingToday = todayIdx !== -1;
+  const nextTrainingWeekday =
+    trainingWeekdays.find((w) => w > todayIso) ?? trainingWeekdays[0];
 
   useEffect(() => {
-    setSelectedDayId(profile.nextDayId);
-  }, [profile.nextDayId]);
+    const r = getDayRotation(profile.daysPerWeek ?? 3);
+    setSelectedDayId(r.includes(profile.nextDayId) ? profile.nextDayId : r[0]);
+  }, [profile.nextDayId, profile.daysPerWeek]);
 
   const phase = useMemo(
     () => getPhaseForWeek(profile.currentWeek),
     [profile.currentWeek]
   );
-  const day = WORKOUT_DAYS[selectedDayId];
+  const day = WORKOUT_DAYS[selectedDayId] ?? WORKOUT_DAYS[rotation[0]];
 
   // Kullanıcının özel sıralamasına göre hareket listesini oluştur
   const orderedExercises = useMemo(() => {
@@ -172,14 +223,112 @@ export function WorkoutScreen({
         <Text style={styles.phaseSub}>
           Hedef: {phase.repRangeLabel} · {phase.rirNote}
         </Text>
+
+        <View style={styles.scheduleRow}>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={styles.scheduleSummary}>
+              📅 Haftada {daysPerWeek} gün ·{' '}
+              {trainingWeekdays.map((w) => WEEKDAY_SHORT[w]).join(', ')}
+            </Text>
+            <Text style={styles.todayText}>
+              {isTrainingToday
+                ? '💪 Bugün antrenman günü!'
+                : `😴 Bugün dinlenme · Sonraki: ${WEEKDAY_FULL[nextTrainingWeekday]}`}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.scheduleBtn}
+            onPress={() => (scheduleOpen ? setScheduleOpen(false) : openSchedule())}
+          >
+            <Text style={styles.scheduleBtnText}>
+              {scheduleOpen ? 'Kapat' : '⚙️ Gün Ayarı'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {scheduleOpen ? (
+          <View style={styles.schedulePanel}>
+            <Text style={styles.scheduleLabel}>Haftada kaç gün?</Text>
+            <View style={styles.freqRow}>
+              {([3, 4, 5] as DaysPerWeek[]).map((n) => {
+                const active = draftDays === n;
+                return (
+                  <TouchableOpacity
+                    key={n}
+                    style={[styles.freqBtn, active && styles.freqBtnActive]}
+                    onPress={() => chooseDraftDays(n)}
+                  >
+                    <Text style={[styles.freqNum, active && styles.freqTextActive]}>
+                      {n} gün
+                    </Text>
+                    <Text style={[styles.freqSub, active && styles.freqTextActive]}>
+                      {n === 3 ? 'Tüm Vücut' : n === 4 ? 'Üst / Alt' : 'Üst/Alt + Kol'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={styles.scheduleLabel}>
+              Hangi günler? ({draftWeekdays.length}/{draftDays} seçildi)
+            </Text>
+            <View style={styles.weekdayRow}>
+              {[1, 2, 3, 4, 5, 6, 7].map((wd) => {
+                const active = draftWeekdays.includes(wd);
+                const full = !active && draftWeekdays.length >= draftDays;
+                return (
+                  <TouchableOpacity
+                    key={wd}
+                    style={[
+                      styles.weekdayChip,
+                      active && styles.weekdayChipActive,
+                      full && styles.weekdayChipDisabled,
+                    ]}
+                    onPress={() => toggleDraftWeekday(wd)}
+                  >
+                    <Text style={[styles.weekdayText, active && styles.freqTextActive]}>
+                      {WEEKDAY_SHORT[wd]}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={styles.scheduleHint}>
+              {draftDays === 3
+                ? 'Yeni başlayanlar için önerilen: 3 gün tüm vücut (araya 1 gün dinlenme).'
+                : draftDays === 4
+                ? '4 gün: Üst ve alt vücut dönüşümlü. Her kas haftada 2 kez çalışır.'
+                : '5 gün: 4 gün üst/alt + 1 hafif kol, core ve uzun kardiyo günü.'}
+              {' '}Seçimi değiştirirsen sıradaki antrenman yeni programın 1. gününden başlar.
+            </Text>
+
+            <TouchableOpacity
+              style={[
+                styles.saveScheduleBtn,
+                draftWeekdays.length !== draftDays && styles.saveScheduleBtnDisabled,
+              ]}
+              disabled={draftWeekdays.length !== draftDays}
+              onPress={saveSchedule}
+            >
+              <Text style={styles.saveScheduleText}>
+                {draftWeekdays.length === draftDays
+                  ? 'Kaydet'
+                  : `${draftDays - draftWeekdays.length} gün daha seç`}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </View>
 
-      {/* Gün Seçici (Pazartesi / Çarşamba / Cuma) */}
+      {/* Gün Seçici (seçilen hafta günlerine göre) */}
       <View style={styles.dayTabs}>
-        {(['A', 'B', 'C'] as DayId[]).map((id) => {
+        {rotation.map((id, idx) => {
           const d = WORKOUT_DAYS[id];
           const active = selectedDayId === id;
           const isNext = profile.nextDayId === id;
+          const wd = trainingWeekdays[idx];
+          const isToday = wd === todayIso;
           return (
             <TouchableOpacity
               key={id}
@@ -187,11 +336,20 @@ export function WorkoutScreen({
               onPress={() => setSelectedDayId(id)}
             >
               <Text style={[styles.dayTabWeek, active && styles.dayTabTextActive]}>
-                {d.weekday}
+                {WEEKDAY_SHORT[wd]}
+                {isToday ? ' •' : ''}
               </Text>
-              <Text style={[styles.dayTabCode, active && styles.dayTabTextActive]}>
-                Gün {id} {isNext ? '• Sıradaki' : ''}
+              <Text
+                style={[styles.dayTabCode, active && styles.dayTabTextActive]}
+                numberOfLines={1}
+              >
+                {d.shortLabel}
               </Text>
+              {isNext ? (
+                <Text style={[styles.dayTabNext, active && styles.dayTabTextActive]}>
+                  Sıradaki
+                </Text>
+              ) : null}
             </TouchableOpacity>
           );
         })}
@@ -199,6 +357,9 @@ export function WorkoutScreen({
 
       <View style={styles.dayHeaderRow}>
         <View style={{ flex: 1, paddingRight: 8 }}>
+          <Text style={styles.dayWeekdayLabel}>
+            {WEEKDAY_FULL[trainingWeekdays[rotation.indexOf(day.id)]] ?? ''}
+          </Text>
           <Text style={styles.dayTitle}>{day.title}</Text>
           <Text style={styles.daySub}>{day.subtitle}</Text>
         </View>
@@ -497,7 +658,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: colors.border,
@@ -509,6 +670,72 @@ const styles = StyleSheet.create({
   dayTabWeek: { color: colors.text, fontSize: 13, fontWeight: '800' },
   dayTabCode: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   dayTabTextActive: { color: colors.bg },
+  dayTabNext: { color: colors.primary, fontSize: 9, fontWeight: '800', marginTop: 2 },
+  dayWeekdayLabel: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  scheduleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  scheduleSummary: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  todayText: { color: colors.textMuted, fontSize: 12, marginTop: 2 },
+  scheduleBtn: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  scheduleBtnText: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  schedulePanel: { marginTop: spacing.sm, gap: 8 },
+  scheduleLabel: { color: colors.text, fontSize: 13, fontWeight: '700', marginTop: 4 },
+  freqRow: { flexDirection: 'row', gap: 8 },
+  freqBtn: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  freqBtnActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  freqNum: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  freqSub: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
+  freqTextActive: { color: colors.bg },
+  weekdayRow: { flexDirection: 'row', gap: 4 },
+  weekdayChip: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  weekdayChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  weekdayChipDisabled: { opacity: 0.4 },
+  weekdayText: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  scheduleHint: { color: colors.textMuted, fontSize: 11, lineHeight: 16 },
+  saveScheduleBtn: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  saveScheduleBtnDisabled: { opacity: 0.5 },
+  saveScheduleText: { color: colors.bg, fontSize: 14, fontWeight: '800' },
   dayHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',

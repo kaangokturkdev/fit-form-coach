@@ -432,10 +432,11 @@ export function ProgressScreen({
           sessions.slice(0, 8).map((s, idx) => {
             const confirmDelete = () => {
               const title = 'Antrenmanı Sil';
+              const dayInfo = WORKOUT_DAYS[s.dayId];
               const msg =
                 idx === 0
-                  ? `${WORKOUT_DAYS[s.dayId].title} (${s.date}) silinsin mi? Sıradaki gün tekrar Gün ${s.dayId} olarak geri alınacak.`
-                  : `${WORKOUT_DAYS[s.dayId].title} (${s.date}) kaydı silinsin mi?`;
+                  ? `${dayInfo.title} (${s.date}) silinsin mi? Sıradaki antrenman tekrar "${dayInfo.shortLabel}" olarak geri alınacak.`
+                  : `${dayInfo.title} (${s.date}) kaydı silinsin mi?`;
 
               if (Platform.OS === 'web' && typeof window !== 'undefined') {
                 if (window.confirm(`${title}\n\n${msg}`)) {

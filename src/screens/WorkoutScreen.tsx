@@ -164,15 +164,47 @@ export function WorkoutScreen({
   ) => {
     setLogs((prev) => {
       const currentList = prev[exId] ?? [];
-      const updated = currentList.map((item, i) =>
-        i === setIdx ? { ...item, ...patch } : item
-      );
+      const prevWeight = currentList[setIdx]?.weightKg;
+      const updated = currentList.map((item, i) => {
+        if (i === setIdx) return { ...item, ...patch };
+        // Ağırlık değiştirildiğinde henüz tamamlanmamış ve aynı eski ağırlıktaki sonraki setleri de güncelle
+        if (
+          patch.weightKg !== undefined &&
+          i > setIdx &&
+          !item.completed &&
+          item.weightKg === prevWeight
+        ) {
+          return { ...item, weightKg: patch.weightKg };
+        }
+        return item;
+      });
       return { ...prev, [exId]: updated };
     });
 
     if (patch.completed === true && restSeconds && exName) {
       onStartRest(restSeconds, exName);
     }
+  };
+
+  const addSet = (ex: ExerciseDef) => {
+    setLogs((prev) => {
+      const currentList = prev[ex.id] ?? [];
+      const last = currentList[currentList.length - 1];
+      const nextSet: SetLog = {
+        weightKg: last ? last.weightKg : ex.defaultStartKg,
+        reps: last ? last.reps : ex.repMin,
+        completed: false,
+      };
+      return { ...prev, [ex.id]: [...currentList, nextSet] };
+    });
+  };
+
+  const removeLastSet = (exId: string) => {
+    setLogs((prev) => {
+      const currentList = prev[exId] ?? [];
+      if (currentList.length <= 1) return prev;
+      return { ...prev, [exId]: currentList.slice(0, -1) };
+    });
   };
 
   const totalSets = Object.values(logs).reduce((acc, s) => acc + s.length, 0);
@@ -591,6 +623,24 @@ export function WorkoutScreen({
                 </TouchableOpacity>
               </View>
             ))}
+
+            {/* İsteğe Bağlı Set Ekle / Kaldır */}
+            <View style={styles.setActionsRow}>
+              <TouchableOpacity
+                style={styles.addSetBtn}
+                onPress={() => addSet(ex)}
+              >
+                <Text style={styles.addSetBtnText}>+ Set Ekle</Text>
+              </TouchableOpacity>
+              {sets.length > 1 ? (
+                <TouchableOpacity
+                  style={styles.removeSetBtn}
+                  onPress={() => removeLastSet(ex.id)}
+                >
+                  <Text style={styles.removeSetBtnText}>− Son Seti Sil</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           </View>
         );
       })}
@@ -967,6 +1017,32 @@ const styles = StyleSheet.create({
   },
   doneBtnText: { color: colors.textMuted, fontSize: 16, fontWeight: '900' },
   doneBtnTextActive: { color: colors.bg },
+  setActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+  },
+  addSetBtn: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderStyle: 'dashed',
+    paddingVertical: 8,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+  },
+  addSetBtnText: { color: colors.accent, fontSize: 12, fontWeight: '800' },
+  removeSetBtn: {
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+  },
+  removeSetBtnText: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
   finishBtn: {
     marginTop: 8,
     backgroundColor: colors.primary,

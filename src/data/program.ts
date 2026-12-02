@@ -475,7 +475,8 @@ export function getProgressionSuggestion(
   }
 
   const latestSets = relevant[0].exercises[exercise.id].filter((st) => st.completed);
-  const lastKg = latestSets[0]?.weightKg ?? exercise.defaultStartKg;
+  const lastKg =
+    latestSets[latestSets.length - 1]?.weightKg ?? exercise.defaultStartKg;
 
   if (relevant.length >= 2) {
     const prevSets = relevant[1].exercises[exercise.id].filter((st) => st.completed);

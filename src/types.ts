@@ -111,4 +111,5 @@ export interface AppState {
   weightHistory: WeightEntry[];
   measurements: BodyMeasurement[];
   waterReminder: WaterReminderSettings;
+  exerciseOrderByDay: Partial<Record<DayId, string[]>>;
 }

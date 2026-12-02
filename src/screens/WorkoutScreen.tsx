@@ -26,6 +26,8 @@ import {
 interface Props {
   profile: UserProfile;
   sessions: WorkoutSessionRecord[];
+  exerciseOrderByDay: Partial<Record<DayId, string[]>>;
+  onReorderExercises: (dayId: DayId, orderedIds: string[] | null) => void;
   onStartRest: (seconds: number, exerciseName: string) => void;
   onCompleteWorkout: (record: WorkoutSessionRecord) => void;
 }
@@ -33,6 +35,8 @@ interface Props {
 export function WorkoutScreen({
   profile,
   sessions,
+  exerciseOrderByDay,
+  onReorderExercises,
   onStartRest,
   onCompleteWorkout,
 }: Props) {
@@ -40,6 +44,7 @@ export function WorkoutScreen({
   const [warmupDone, setWarmupDone] = useState(false);
   const [cardioDone, setCardioDone] = useState(false);
   const [activeGuideEx, setActiveGuideEx] = useState<ExerciseDef | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
   const [logs, setLogs] = useState<Record<string, SetLog[]>>({});
 
   useEffect(() => {
@@ -51,6 +56,36 @@ export function WorkoutScreen({
     [profile.currentWeek]
   );
   const day = WORKOUT_DAYS[selectedDayId];
+
+  // Kullanıcının özel sıralamasına göre hareket listesini oluştur
+  const orderedExercises = useMemo(() => {
+    const customIds = exerciseOrderByDay[selectedDayId];
+    if (!customIds || customIds.length === 0) return day.exercises;
+    const byId = new Map(day.exercises.map((e) => [e.id, e]));
+    const ordered: ExerciseDef[] = [];
+    for (const id of customIds) {
+      const found = byId.get(id);
+      if (found) {
+        ordered.push(found);
+        byId.delete(id);
+      }
+    }
+    // Yeni eklenen hareketler varsa sona ekle
+    for (const leftover of byId.values()) {
+      ordered.push(leftover);
+    }
+    return ordered;
+  }, [day.exercises, exerciseOrderByDay, selectedDayId]);
+
+  const moveExercise = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= orderedExercises.length) return;
+    const ids = orderedExercises.map((e) => e.id);
+    const temp = ids[index];
+    ids[index] = ids[targetIdx];
+    ids[targetIdx] = temp;
+    onReorderExercises(selectedDayId, ids);
+  };
 
   // Gün veya faz değiştiğinde önerilen başlangıç ağırlıklarıyla setleri hazırla
   useEffect(() => {
@@ -162,34 +197,98 @@ export function WorkoutScreen({
         })}
       </View>
 
-      <View style={styles.dayHeader}>
-        <Text style={styles.dayTitle}>{day.title}</Text>
-        <Text style={styles.daySub}>{day.subtitle}</Text>
+      <View style={styles.dayHeaderRow}>
+        <View style={{ flex: 1, paddingRight: 8 }}>
+          <Text style={styles.dayTitle}>{day.title}</Text>
+          <Text style={styles.daySub}>{day.subtitle}</Text>
+        </View>
+        <TouchableOpacity
+          style={[styles.reorderBtn, reorderMode && styles.reorderBtnActive]}
+          onPress={() => setReorderMode((v) => !v)}
+        >
+          <Text
+            style={[
+              styles.reorderBtnText,
+              reorderMode && styles.reorderBtnTextActive,
+            ]}
+          >
+            {reorderMode ? '✓ Bitti' : '↕️ Sırala'}
+          </Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Isınma Kartı */}
-      <TouchableOpacity
-        style={[styles.miniCheckCard, warmupDone && styles.miniCheckCardDone]}
-        onPress={() => setWarmupDone((v) => !v)}
-      >
-        <View style={[styles.checkCircle, warmupDone && styles.checkCircleDone]}>
-          <Text style={styles.checkIcon}>{warmupDone ? '✓' : ''}</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.miniCheckTitle}>1. Isınma (5 dk)</Text>
-          <Text style={styles.miniCheckDesc}>
-            Hafif yürüyüş veya bisiklet + omuz/kalça eklem açma
-          </Text>
-        </View>
-      </TouchableOpacity>
+      {reorderMode ? (
+        <View style={styles.reorderPanel}>
+          <View style={styles.reorderPanelTop}>
+            <Text style={styles.reorderHint}>
+              Oklarla hareket sırasını değiştir (otomatik kaydedilir)
+            </Text>
+            {exerciseOrderByDay[selectedDayId] ? (
+              <TouchableOpacity
+                onPress={() => onReorderExercises(selectedDayId, null)}
+              >
+                <Text style={styles.resetOrderText}>Varsayılan</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
 
-      {/* Hareket Kartları */}
-      {day.exercises.map((ex, idx) => {
-        const sets = logs[ex.id] ?? [];
-        const suggestion = getProgressionSuggestion(ex, sessions);
+          {orderedExercises.map((ex, idx) => {
+            const isFirst = idx === 0;
+            const isLast = idx === orderedExercises.length - 1;
+            return (
+              <View key={ex.id} style={styles.reorderRow}>
+                <View style={styles.reorderBadge}>
+                  <Text style={styles.reorderBadgeText}>{idx + 1}</Text>
+                </View>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.reorderExName}>{ex.name}</Text>
+                  <Text style={styles.reorderExSub}>{ex.muscleGroup}</Text>
+                </View>
+                <View style={styles.reorderArrows}>
+                  <TouchableOpacity
+                    style={[styles.arrowBtn, isFirst && styles.arrowBtnDisabled]}
+                    disabled={isFirst}
+                    onPress={() => moveExercise(idx, -1)}
+                  >
+                    <Text style={styles.arrowText}>▲</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.arrowBtn, isLast && styles.arrowBtnDisabled]}
+                    disabled={isLast}
+                    onPress={() => moveExercise(idx, 1)}
+                  >
+                    <Text style={styles.arrowText}>▼</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : (
+        <>
+          {/* Isınma Kartı */}
+          <TouchableOpacity
+            style={[styles.miniCheckCard, warmupDone && styles.miniCheckCardDone]}
+            onPress={() => setWarmupDone((v) => !v)}
+          >
+            <View style={[styles.checkCircle, warmupDone && styles.checkCircleDone]}>
+              <Text style={styles.checkIcon}>{warmupDone ? '✓' : ''}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.miniCheckTitle}>1. Isınma (5 dk)</Text>
+              <Text style={styles.miniCheckDesc}>
+                Hafif yürüyüş veya bisiklet + omuz/kalça eklem açma
+              </Text>
+            </View>
+          </TouchableOpacity>
 
-        return (
-          <View key={ex.id} style={styles.exCard}>
+          {/* Hareket Kartları */}
+          {orderedExercises.map((ex, idx) => {
+            const sets = logs[ex.id] ?? [];
+            const suggestion = getProgressionSuggestion(ex, sessions);
+
+            return (
+              <View key={ex.id} style={styles.exCard}>
             <View style={styles.exHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.exIndex}>
@@ -355,6 +454,8 @@ export function WorkoutScreen({
           Antrenmanı Tamamla ({completedSets}/{totalSets} set)
         </Text>
       </TouchableOpacity>
+        </>
+      )}
 
       <ExerciseGuideModal
         exercise={activeGuideEx}
@@ -408,7 +509,77 @@ const styles = StyleSheet.create({
   dayTabWeek: { color: colors.text, fontSize: 13, fontWeight: '800' },
   dayTabCode: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   dayTabTextActive: { color: colors.bg },
-  dayHeader: { marginTop: 6, marginBottom: 2 },
+  dayHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    marginBottom: 2,
+  },
+  reorderBtn: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.full,
+  },
+  reorderBtnActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  reorderBtnText: { color: colors.text, fontSize: 12, fontWeight: '800' },
+  reorderBtnTextActive: { color: colors.bg },
+  reorderPanel: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    gap: 8,
+  },
+  reorderPanelTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  reorderHint: { color: colors.textMuted, fontSize: 12, flex: 1, paddingRight: 8 },
+  resetOrderText: { color: colors.accent, fontSize: 12, fontWeight: '800' },
+  reorderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  reorderBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  reorderBadgeText: { color: colors.primary, fontSize: 13, fontWeight: '900' },
+  reorderExName: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  reorderExSub: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  reorderArrows: { flexDirection: 'row', gap: 6 },
+  arrowBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  arrowBtnDisabled: { opacity: 0.3 },
+  arrowText: { color: colors.text, fontSize: 14, fontWeight: '900' },
   dayTitle: { color: colors.text, fontSize: 19, fontWeight: '800' },
   daySub: { color: colors.textMuted, fontSize: 13, marginTop: 2 },
   miniCheckCard: {

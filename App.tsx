@@ -25,6 +25,7 @@ import {
   AppState,
   BodyMeasurement,
   DailyHabits,
+  DayId,
   UserProfile,
   WaterReminderSettings,
   WeightEntry,
@@ -174,6 +175,21 @@ export default function App() {
     [persist]
   );
 
+  const handleReorderExercises = useCallback(
+    (dayId: DayId, orderedIds: string[] | null) => {
+      persist((prev) => {
+        const nextMap = { ...prev.exerciseOrderByDay };
+        if (orderedIds === null) {
+          delete nextMap[dayId];
+        } else {
+          nextMap[dayId] = orderedIds;
+        }
+        return { ...prev, exerciseOrderByDay: nextMap };
+      });
+    },
+    [persist]
+  );
+
   const handleTickRest = useCallback(() => {
     setRestTimer((curr) =>
       curr ? { ...curr, secondsLeft: Math.max(0, curr.secondsLeft - 1) } : null
@@ -199,6 +215,8 @@ export default function App() {
             <WorkoutScreen
               profile={state.profile}
               sessions={state.sessions}
+              exerciseOrderByDay={state.exerciseOrderByDay}
+              onReorderExercises={handleReorderExercises}
               onStartRest={(seconds, exerciseName) =>
                 setRestTimer({ secondsLeft: seconds, exerciseName })
               }

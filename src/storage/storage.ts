@@ -41,6 +41,7 @@ export const DEFAULT_STATE: AppState = {
     startHour: 9,
     endHour: 22,
   },
+  exerciseOrderByDay: {},
 };
 
 export async function loadAppState(): Promise<AppState> {
@@ -65,6 +66,7 @@ export async function loadAppState(): Promise<AppState> {
         ...DEFAULT_STATE.waterReminder,
         ...(parsed.waterReminder ?? {}),
       },
+      exerciseOrderByDay: parsed.exerciseOrderByDay ?? {},
     };
   } catch {
     return DEFAULT_STATE;

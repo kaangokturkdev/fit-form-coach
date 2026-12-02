@@ -1,12 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
+  Dimensions,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  Vibration,
   View,
 } from 'react-native';
+import { DraggableItem } from '../components/DraggableItem';
 import { ExerciseGuideModal } from '../components/ExerciseGuideModal';
 import {
   getPhaseForWeek,
@@ -138,6 +143,164 @@ export function WorkoutScreen({
     onReorderExercises(selectedDayId, ids);
   };
 
+  // Basılı tutup sürükleyerek yer değiştirme (hem ana kartlarda hem Sırala modunda)
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const draggingIdRef = useRef<string | null>(null);
+  const dragAnimY = useRef(new Animated.Value(0)).current;
+  const dragAnchorYRef = useRef(0);
+  const dragShiftRef = useRef(0);
+  const lastPageYRef = useRef(0);
+  const itemHeightsRef = useRef<Record<string, number>>({});
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const scrollOffsetRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const viewportHeightRef = useRef(Dimensions.get('window').height);
+  const edgeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const orderedRef = useRef(orderedExercises);
+  orderedRef.current = orderedExercises;
+  const selectedDayRef = useRef(selectedDayId);
+  selectedDayRef.current = selectedDayId;
+  const reorderModeRef = useRef(reorderMode);
+  reorderModeRef.current = reorderMode;
+  const onReorderRef = useRef(onReorderExercises);
+  onReorderRef.current = onReorderExercises;
+
+  const stopEdgeScroll = useCallback(() => {
+    if (edgeTimerRef.current) {
+      clearInterval(edgeTimerRef.current);
+      edgeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => stopEdgeScroll();
+  }, [stopEdgeScroll]);
+
+  const evaluateDragPosition = useCallback(
+    (pageY: number) => {
+      const activeId = draggingIdRef.current;
+      if (!activeId) return;
+
+      const list = orderedRef.current;
+      const gap = reorderModeRef.current ? 8 : spacing.sm;
+      let curIdx = list.findIndex((e) => e.id === activeId);
+      if (curIdx === -1) return;
+
+      let dy = pageY - dragAnchorYRef.current - dragShiftRef.current;
+
+      // Aşağı doğru komşu kartın ortasını geçtiyse anlık yer değiştir
+      if (curIdx < list.length - 1) {
+        const nextId = list[curIdx + 1].id;
+        const nextH = itemHeightsRef.current[nextId] ?? (reorderModeRef.current ? 64 : 260);
+        if (dy > nextH * 0.52) {
+          const ids = list.map((e) => e.id);
+          [ids[curIdx], ids[curIdx + 1]] = [ids[curIdx + 1], ids[curIdx]];
+          dragShiftRef.current += nextH + gap;
+          dy = pageY - dragAnchorYRef.current - dragShiftRef.current;
+          onReorderRef.current(selectedDayRef.current, ids);
+          if (Platform.OS !== 'web') Vibration.vibrate(15);
+        }
+      }
+
+      // Yukarı doğru komşu kartın ortasını geçtiyse anlık yer değiştir
+      if (curIdx > 0) {
+        const prevId = list[curIdx - 1].id;
+        const prevH = itemHeightsRef.current[prevId] ?? (reorderModeRef.current ? 64 : 260);
+        if (dy < -prevH * 0.52) {
+          const ids = list.map((e) => e.id);
+          [ids[curIdx], ids[curIdx - 1]] = [ids[curIdx - 1], ids[curIdx]];
+          dragShiftRef.current -= prevH + gap;
+          dy = pageY - dragAnchorYRef.current - dragShiftRef.current;
+          onReorderRef.current(selectedDayRef.current, ids);
+          if (Platform.OS !== 'web') Vibration.vibrate(15);
+        }
+      }
+
+      dragAnimY.setValue(dy);
+    },
+    [dragAnimY]
+  );
+
+  const startEdgeScrollLoop = useCallback(() => {
+    stopEdgeScroll();
+    edgeTimerRef.current = setInterval(() => {
+      if (!draggingIdRef.current) return;
+      const winH = Dimensions.get('window').height;
+      const y = lastPageYRef.current;
+      const edgeZone = 110;
+      let delta = 0;
+
+      if (y < edgeZone) {
+        delta = -8;
+      } else if (y > winH - edgeZone) {
+        delta = 8;
+      }
+
+      if (delta !== 0) {
+        const maxScroll = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
+        const nextOffset = Math.max(0, Math.min(maxScroll, scrollOffsetRef.current + delta));
+        const actualDelta = nextOffset - scrollOffsetRef.current;
+        if (Math.abs(actualDelta) > 0.5) {
+          scrollOffsetRef.current = nextOffset;
+          dragAnchorYRef.current -= actualDelta;
+          scrollRef.current?.scrollTo({ y: nextOffset, animated: false });
+          evaluateDragPosition(lastPageYRef.current);
+        }
+      }
+    }, 16);
+  }, [evaluateDragPosition, stopEdgeScroll]);
+
+  const handleLayoutHeight = useCallback((id: string, height: number) => {
+    if (height > 0) itemHeightsRef.current[id] = height;
+  }, []);
+
+  const setScrollLocked = useCallback((locked: boolean) => {
+    const node = scrollRef.current as
+      | (React.ComponentRef<typeof ScrollView> & {
+          setNativeProps?: (props: { scrollEnabled: boolean }) => void;
+        })
+      | null;
+    node?.setNativeProps?.({ scrollEnabled: !locked });
+  }, []);
+
+  const handleDragStart = useCallback(
+    (id: string, pageY: number) => {
+      draggingIdRef.current = id;
+      dragAnchorYRef.current = pageY;
+      dragShiftRef.current = 0;
+      lastPageYRef.current = pageY;
+      dragAnimY.setValue(0);
+      setScrollLocked(true);
+      setDraggingId(id);
+      if (Platform.OS !== 'web') Vibration.vibrate(25);
+      startEdgeScrollLoop();
+    },
+    [dragAnimY, setScrollLocked, startEdgeScrollLoop]
+  );
+
+  const handleDragMove = useCallback(
+    (pageY: number) => {
+      lastPageYRef.current = pageY;
+      evaluateDragPosition(pageY);
+    },
+    [evaluateDragPosition]
+  );
+
+  const handleDragEnd = useCallback(() => {
+    stopEdgeScroll();
+    draggingIdRef.current = null;
+    setDraggingId(null);
+    setScrollLocked(false);
+    Animated.spring(dragAnimY, {
+      toValue: 0,
+      useNativeDriver: true,
+      speed: 28,
+      bounciness: 4,
+    }).start();
+  }, [dragAnimY, setScrollLocked, stopEdgeScroll]);
+
   // Gün veya faz değiştiğinde önerilen başlangıç ağırlıklarıyla setleri hazırla
   useEffect(() => {
     const initial: Record<string, SetLog[]> = {};
@@ -240,7 +403,22 @@ export function WorkoutScreen({
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      ref={scrollRef}
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      scrollEnabled={!draggingId}
+      scrollEventThrottle={16}
+      onScroll={(e) => {
+        scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+      }}
+      onContentSizeChange={(_, h) => {
+        contentHeightRef.current = h;
+      }}
+      onLayout={(e) => {
+        viewportHeightRef.current = e.nativeEvent.layout.height;
+      }}
+    >
       {/* Üst Başlık ve Faz Bilgisi */}
       <View style={styles.heroCard}>
         <View style={styles.heroTop}>
@@ -414,7 +592,7 @@ export function WorkoutScreen({
         <View style={styles.reorderPanel}>
           <View style={styles.reorderPanelTop}>
             <Text style={styles.reorderHint}>
-              Oklarla hareket sırasını değiştir (otomatik kaydedilir)
+              Hareketin üstüne basılı tutup (veya ☰ tutamacından) aşağı/yukarı sürükle
             </Text>
             {exerciseOrderByDay[selectedDayId] ? (
               <TouchableOpacity
@@ -429,31 +607,53 @@ export function WorkoutScreen({
             const isFirst = idx === 0;
             const isLast = idx === orderedExercises.length - 1;
             return (
-              <View key={ex.id} style={styles.reorderRow}>
-                <View style={styles.reorderBadge}>
-                  <Text style={styles.reorderBadgeText}>{idx + 1}</Text>
-                </View>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={styles.reorderExName}>{ex.name}</Text>
-                  <Text style={styles.reorderExSub}>{ex.muscleGroup}</Text>
-                </View>
-                <View style={styles.reorderArrows}>
-                  <TouchableOpacity
-                    style={[styles.arrowBtn, isFirst && styles.arrowBtnDisabled]}
-                    disabled={isFirst}
-                    onPress={() => moveExercise(idx, -1)}
-                  >
-                    <Text style={styles.arrowText}>▲</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.arrowBtn, isLast && styles.arrowBtnDisabled]}
-                    disabled={isLast}
-                    onPress={() => moveExercise(idx, 1)}
-                  >
-                    <Text style={styles.arrowText}>▼</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+              <DraggableItem
+                key={ex.id}
+                id={ex.id}
+                isDragging={draggingId === ex.id}
+                dragAnimY={dragAnimY}
+                longPressMs={120}
+                style={styles.reorderRow}
+                draggingStyle={styles.cardDragging}
+                onLayoutHeight={handleLayoutHeight}
+                onDragStart={handleDragStart}
+                onDragMove={handleDragMove}
+                onDragEnd={handleDragEnd}
+              >
+                {({ gripPanHandlers, longPressHandlers }) => (
+                  <View style={styles.reorderRowInner}>
+                    <View style={styles.gripHandle} {...gripPanHandlers}>
+                      <Text style={styles.gripText}>☰</Text>
+                    </View>
+                    <View style={styles.reorderBadge}>
+                      <Text style={styles.reorderBadgeText}>{idx + 1}</Text>
+                    </View>
+                    <View
+                      style={{ flex: 1, paddingRight: 8 }}
+                      {...longPressHandlers}
+                    >
+                      <Text style={styles.reorderExName}>{ex.name}</Text>
+                      <Text style={styles.reorderExSub}>{ex.muscleGroup}</Text>
+                    </View>
+                    <View style={styles.reorderArrows}>
+                      <TouchableOpacity
+                        style={[styles.arrowBtn, isFirst && styles.arrowBtnDisabled]}
+                        disabled={isFirst}
+                        onPress={() => moveExercise(idx, -1)}
+                      >
+                        <Text style={styles.arrowText}>▲</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.arrowBtn, isLast && styles.arrowBtnDisabled]}
+                        disabled={isLast}
+                        onPress={() => moveExercise(idx, 1)}
+                      >
+                        <Text style={styles.arrowText}>▼</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+              </DraggableItem>
             );
           })}
         </View>
@@ -475,27 +675,50 @@ export function WorkoutScreen({
             </View>
           </TouchableOpacity>
 
+          <Text style={styles.dragTipText}>
+            💡 Hareketin başlığına basılı tutup (veya ☰ ile) aşağı/yukarı sürükleyerek sırasını değiştirebilirsin
+          </Text>
+
           {/* Hareket Kartları */}
           {orderedExercises.map((ex, idx) => {
             const sets = logs[ex.id] ?? [];
             const suggestion = getProgressionSuggestion(ex, sessions);
 
             return (
-              <View key={ex.id} style={styles.exCard}>
-            <View style={styles.exHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.exIndex}>
-                  HAREKET {idx + 1} · {ex.muscleGroup.toUpperCase()}
-                </Text>
-                <Text style={styles.exName}>{ex.name}</Text>
-              </View>
-              <TouchableOpacity
-                style={styles.animBtn}
-                onPress={() => setActiveGuideEx(ex)}
+              <DraggableItem
+                key={ex.id}
+                id={ex.id}
+                isDragging={draggingId === ex.id}
+                dragAnimY={dragAnimY}
+                longPressMs={220}
+                style={styles.exCard}
+                draggingStyle={styles.cardDragging}
+                onLayoutHeight={handleLayoutHeight}
+                onDragStart={handleDragStart}
+                onDragMove={handleDragMove}
+                onDragEnd={handleDragEnd}
               >
-                <Text style={styles.animBtnText}>▶ Animasyon</Text>
-              </TouchableOpacity>
-            </View>
+                {({ gripPanHandlers, longPressHandlers, isDragging }) => (
+                  <>
+                    <View style={styles.exHeader}>
+                      <View style={styles.gripHandle} {...gripPanHandlers}>
+                        <Text style={styles.gripText}>☰</Text>
+                      </View>
+                      <View style={{ flex: 1 }} {...longPressHandlers}>
+                        <Text style={styles.exIndex}>
+                          {isDragging
+                            ? '↕️ SÜRÜKLENİYOR · BIRAKMAK İÇİN KALDIR'
+                            : `HAREKET ${idx + 1} · ${ex.muscleGroup.toUpperCase()}`}
+                        </Text>
+                        <Text style={styles.exName}>{ex.name}</Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.animBtn}
+                        onPress={() => setActiveGuideEx(ex)}
+                      >
+                        <Text style={styles.animBtnText}>▶ Animasyon</Text>
+                      </TouchableOpacity>
+                    </View>
 
             {/* Otomatik Ağırlık Önerisi Rozeti */}
             <View
@@ -641,7 +864,9 @@ export function WorkoutScreen({
                 </TouchableOpacity>
               ) : null}
             </View>
-          </View>
+                  </>
+                )}
+              </DraggableItem>
         );
       })}
 
@@ -824,13 +1049,41 @@ const styles = StyleSheet.create({
   reorderHint: { color: colors.textMuted, fontSize: 12, flex: 1, paddingRight: 8 },
   resetOrderText: { color: colors.accent, fontSize: 12, fontWeight: '800' },
   reorderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: colors.surfaceAlt,
     borderRadius: radius.md,
     padding: 10,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  reorderRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  gripHandle: {
+    width: 30,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  gripText: { color: colors.textMuted, fontSize: 15, fontWeight: '800' },
+  cardDragging: {
+    borderColor: colors.primary,
+    borderWidth: 2,
+    backgroundColor: colors.surfaceAlt,
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 14,
+  },
+  dragTipText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    paddingHorizontal: 4,
   },
   reorderBadge: {
     width: 28,
